@@ -390,9 +390,11 @@ function Hide-DesktopIconLabels {
     Write-Host "Da tao ban sao shortcut ten rong (neu can, hay an file goc)." -ForegroundColor Yellow
 }
 
-# [B] BO QUA KIEM TRA WINDOWS 11 (TPM, RAM, CPU, SECURE BOOT, UEFI)
+# [B] BO QUA KIEM TRA WINDOWS 11 + TU MOUNT ISO + CHAY setup.exe
 function Set-Win11BypassChecks {
-    Write-Host "=== CAU HINH BO QUA KIEM TRA WINDOWS 11 ===" -ForegroundColor Cyan
+    Write-Host "=== CAU HINH BO QUA KIEM TRA WINDOWS 11 & MOUNT ISO ===" -ForegroundColor Cyan
+
+    # 1. Ghi Registry bypass cho Upgrade / Setup
     $setupKeys = @(
         "HKLM:\SYSTEM\Setup\MoSetup",
         "HKLM:\SYSTEM\Setup\LabConfig"
@@ -406,9 +408,67 @@ function Set-Win11BypassChecks {
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassRAMCheck" -Value 1 -Type DWord
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassCPUCheck" -Value 1 -Type DWord
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassSecureBootCheck" -Value 1 -Type DWord
-
     Write-Host "Da ghi LabConfig (TPM, RAM, CPU, SecureBoot) & AllowUpgradesWithUnsupportedTPMOrCPU = 1." -ForegroundColor Green
-    Write-Host "Luu y: UEFI/GPT van can dung chuan boot khi cai moi." -ForegroundColor Yellow
+
+    # 2. Nhap duong dan file ISO (co the keo tha, tu cat dau ngoac kep)
+    $isoPath = (Read-Host "Nhap duong dan file .iso (bo trong neu chi ghi Registry)").Trim('"').Trim()
+    if ([string]::IsNullOrWhiteSpace($isoPath)) {
+        Write-Host "Bo qua mount ISO." -ForegroundColor DarkGray
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $isoPath) -or ([IO.Path]::GetExtension($isoPath) -ne ".iso")) {
+        Write-Host "Duong dan khong hop le hoac khong phai file .iso." -ForegroundColor Red
+        return
+    }
+
+    # 3. Mount ISO
+    Write-Host "Dang mount ISO..." -ForegroundColor Yellow
+    $diskImg = Mount-DiskImage -ImagePath $isoPath -PassThru -ErrorAction Stop
+    Start-Sleep -Seconds 1
+
+    $vol = $diskImg | Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | Select-Object -First 1
+    if (-not $vol) {
+        Write-Host "Mount thanh cong nhung chua lay duoc ky tu o dia." -ForegroundColor Red
+        return
+    }
+
+    $driveRoot = "$($vol.DriveLetter):\"
+    $setupExe  = Join-Path $driveRoot "setup.exe"
+    Write-Host "Da mount tai: $driveRoot" -ForegroundColor Green
+
+    if (-not (Test-Path -LiteralPath $setupExe)) {
+        Write-Host "Khong tim thay setup.exe trong $driveRoot" -ForegroundColor Red
+        return
+    }
+
+    # 4. Chon cach chay setup.exe
+    Write-Host "Tim thay: $setupExe" -ForegroundColor Cyan
+    Write-Host "  [1] Chay setup.exe binh thuong (da ap dung LabConfig/MoSetup)"
+    Write-Host "  [2] Chay setup.exe /product server (bypass kiem tra khi upgrade tu ISO)"
+    Write-Host "  [0] Khong chay"
+    $mode = (Read-Host "Chon").Trim()
+
+    switch ($mode) {
+        "1" {
+            Write-Host "Dang khoi dong setup.exe..." -ForegroundColor Yellow
+            Start-Process -FilePath $setupExe
+        }
+        "2" {
+            Write-Host "Dang khoi dong setup.exe /product server..." -ForegroundColor Yellow
+            Start-Process -FilePath $setupExe -ArgumentList "/product server"
+        }
+        default {
+            Write-Host "Da bo qua chay setup.exe." -ForegroundColor DarkGray
+        }
+    }
+
+    # 5. Hoi unmount neu can (chi nen unmount sau khi da cai xong)
+    $ansUnmount = (Read-Host "Unmount ISO ngay bay gio? (chi chon y sau khi da cai xong) (y/n)").Trim().ToLower()
+    if ($ansUnmount -eq 'y') {
+        Dismount-DiskImage -ImagePath $isoPath -ErrorAction SilentlyContinue
+        Write-Host "Da unmount ISO." -ForegroundColor Green
+    }
 }
 
 # BO MENU [1]..[17], [P], [A], [R]
@@ -521,7 +581,7 @@ while ($true) {
 [C1] Don rac 13 buoc (hoi Prefetch / Windows.old / Thung rac / Hibernate)
 [C2] Cai app (51 app)    [C3] Fix Wi-Fi & SFC/DISM
 [C4] Check license       [C5] Check phan cung
-[C6] An ten icon         [B]  Bo qua kiem tra Win 11 (TPM/RAM/CPU/SecureBoot)
+[C6] An ten icon         [B]  Bypass Win 11 + Mount ISO & setup.exe
 
 [GIAO DIEN & MAU SAC]
   [1] Doi che do Sang / Toi
