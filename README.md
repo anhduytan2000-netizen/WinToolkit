@@ -42,7 +42,7 @@ Lệnh dưới đây có kèm tham số ngẫu nhiên `?v=` để luôn tải b�
 1. Mở **Windows Terminal** hoặc **PowerShell** với quyền **Administrator**.
 2. Dán toàn bộ lệnh sau và nhấn **Enter**:
    ```powershell
-   r = Get-Random; irm ("https://raw.githubusercontent.com/anhduytan2000-netizen/WinToolkit/main/code?v=" + r) | iex
+    $r = Get-Random; irm ("https://raw.githubusercontent.com/anhduytan2000-netizen/WinToolkit/main/code?v=" + $r) | iex
    ```
 3. Nhập mã chức năng tương ứng trên menu (ví dụ: `C1`, `C4`, `10`, `A`, `P`...) và nhấn **Enter**.
 4. Sau khi chỉnh giao diện, nhập `R` để khởi động lại Explorer nếu thay đổi chưa hiển thị ngay.
