@@ -49,6 +49,80 @@ function Get-LicenseClassification($Product) {
     }
 }
 
+# DANH MUC 51 UNG DUNG (WINGET & WEB)
+$script:AppCatalog = @(
+    # --- Trinh duyet Web ---
+    @{ Id=1;  Group="Trinh duyet Web";     Name="Google Chrome";                           Source="WinGet"; Winget="Google.Chrome";                    ExtraWinget=$null; Url="https://www.google.com/chrome/" }
+    @{ Id=2;  Group="Trinh duyet Web";     Name="Chromium";                                Source="WinGet"; Winget="Hibbiki.Chromium";                 ExtraWinget=$null; Url="https://www.chromium.org/" }
+    @{ Id=3;  Group="Trinh duyet Web";     Name="Zen Browser";                             Source="WinGet"; Winget="Zen-Team.Zen-Browser";             ExtraWinget=$null; Url="https://zen-browser.app/" }
+    @{ Id=4;  Group="Trinh duyet Web";     Name="Coc Coc";                                 Source="WinGet"; Winget="CocCoc.CocCoc";                    ExtraWinget=$null; Url="https://coccoc.com/" }
+    @{ Id=5;  Group="Trinh duyet Web";     Name="Brave";                                   Source="WinGet"; Winget="Brave.Brave";                      ExtraWinget=$null; Url="https://brave.com/" }
+    @{ Id=6;  Group="Trinh duyet Web";     Name="Mozilla Firefox";                         Source="WinGet"; Winget="Mozilla.Firefox";                  ExtraWinget=$null; Url="https://www.mozilla.org/firefox/" }
+    @{ Id=7;  Group="Trinh duyet Web";     Name="Vivaldi";                                 Source="WinGet"; Winget="Vivaldi.Vivaldi";                  ExtraWinget=$null; Url="https://vivaldi.com/" }
+    @{ Id=8;  Group="Trinh duyet Web";     Name="Supermium";                               Source="WinGet"; Winget="win32ss.Supermium";                ExtraWinget=$null; Url="https://github.com/win32ss/supermium/releases" }
+
+    # --- Bo go Tieng Viet ---
+    @{ Id=9;  Group="Bo go Tieng Viet";    Name="EVKey";                                   Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://evkeyvn.com/" }
+    @{ Id=10; Group="Bo go Tieng Viet";    Name="UniKey";                                  Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.unikey.org/" }
+    @{ Id=11; Group="Bo go Tieng Viet";    Name="OpenKey";                                 Source="WinGet"; Winget="TuyenVu.OpenKey";                  ExtraWinget=$null; Url="https://github.com/tuyenvm/OpenKey/releases" }
+    @{ Id=12; Group="Bo go Tieng Viet";    Name="GoTiengViet";                             Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.trankynam.com/gotv/" }
+    @{ Id=13; Group="Bo go Tieng Viet";    Name="VietKey";                                 Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.vietkey.org/" }
+
+    # --- Nhan tin & Mang XH ---
+    @{ Id=14; Group="Nhan tin & Mang XH";  Name="Zalo PC";                                 Source="WinGet"; Winget="VNG.Zalo";                         ExtraWinget=$null; Url="https://chat.zalo.me/" }
+    @{ Id=15; Group="Nhan tin & Mang XH";  Name="Messenger (FMess)";                       Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.messenger.com/" }
+    @{ Id=16; Group="Nhan tin & Mang XH";  Name="Telegram Desktop";                        Source="WinGet"; Winget="Telegram.TelegramDesktop";         ExtraWinget=$null; Url="https://desktop.telegram.org/" }
+    @{ Id=17; Group="Nhan tin & Mang XH";  Name="Discord";                                 Source="WinGet"; Winget="Discord.Discord";                  ExtraWinget=$null; Url="https://discord.com/" }
+    @{ Id=18; Group="Nhan tin & Mang XH";  Name="WhatsApp";                                Source="WinGet"; Winget="9NKSQGP7F2NH";                     ExtraWinget=$null; Url="https://www.whatsapp.com/download" }
+    @{ Id=19; Group="Nhan tin & Mang XH";  Name="Zoom";                                    Source="WinGet"; Winget="Zoom.Zoom";                        ExtraWinget=$null; Url="https://zoom.us/download" }
+
+    # --- Gia lap Android ---
+    @{ Id=20; Group="Gia lap Android";     Name="BlueStacks 5";                            Source="WinGet"; Winget="BlueStacks.BlueStacks5";           ExtraWinget=$null; Url="https://www.bluestacks.com/" }
+    @{ Id=21; Group="Gia lap Android";     Name="LDPlayer 9";                              Source="WinGet"; Winget="Xuanzhi.LDPlayer9";                ExtraWinget=$null; Url="https://www.ldplayer.net/" }
+    @{ Id=22; Group="Gia lap Android";     Name="NoxPlayer";                               Source="WinGet"; Winget="BigNox.NoxPlayer";                 ExtraWinget=$null; Url="https://www.bignox.com/" }
+    @{ Id=23; Group="Gia lap Android";     Name="MEmu Play";                               Source="WinGet"; Winget="Microvirt.MEmu";                   ExtraWinget=$null; Url="https://www.memuplay.com/" }
+
+    # --- Trinh quan ly goi ---
+    @{ Id=24; Group="Trinh quan ly goi";   Name="Chocolatey";                              Source="WinGet"; Winget="Chocolatey.Chocolatey";            ExtraWinget=$null; Url="https://chocolatey.org/install" }
+    @{ Id=25; Group="Trinh quan ly goi";   Name="WinGet (App Installer)";                  Source="WinGet"; Winget="Microsoft.AppInstaller";           ExtraWinget=$null; Url="https://aka.ms/getwinget" }
+    @{ Id=26; Group="Trinh quan ly goi";   Name="UniGetUI (WingetUI)";                     Source="WinGet"; Winget="MartiCliment.UniGetUI";            ExtraWinget=$null; Url="https://github.com/MartiCliment/UniGetUI/releases" }
+
+    # --- Nen & Giai nen ---
+    @{ Id=27; Group="Nen & Giai nen";      Name="NanaZip";                                 Source="WinGet"; Winget="M2Team.NanaZip";                   ExtraWinget=$null; Url="https://github.com/M2Team/NanaZip/releases" }
+    @{ Id=28; Group="Nen & Giai nen";      Name="7-Zip";                                   Source="WinGet"; Winget="7zip.7zip";                        ExtraWinget=$null; Url="https://7-zip.org/" }
+    @{ Id=29; Group="Nen & Giai nen";      Name="WinRAR";                                  Source="WinGet"; Winget="RARLab.WinRAR";                    ExtraWinget=$null; Url="https://www.win-rar.com/" }
+
+    # --- Tien ich & Don dep ---
+    @{ Id=30; Group="Tien ich & Don dep";  Name="Revo Uninstaller Free";                   Source="WinGet"; Winget="RevoUninstaller.RevoUninstaller";  ExtraWinget=$null; Url="https://www.revouninstaller.com/" }
+    @{ Id=31; Group="Tien ich & Don dep";  Name="WizTree";                                 Source="WinGet"; Winget="AntibodySoftware.WizTree";         ExtraWinget=$null; Url="https://diskanalyzer.com/" }
+    @{ Id=32; Group="Tien ich & Don dep";  Name="Everything Search";                       Source="WinGet"; Winget="voidtools.Everything";             ExtraWinget=$null; Url="https://www.voidtools.com/" }
+    @{ Id=33; Group="Tien ich & Don dep";  Name="LocalSend";                               Source="WinGet"; Winget="LocalSend.LocalSend";              ExtraWinget=$null; Url="https://localsend.org/" }
+    @{ Id=34; Group="Tien ich & Don dep";  Name="Free Download Manager (FDM)";             Source="WinGet"; Winget="SoftDeluxe.FreeDownloadManager";   ExtraWinget=$null; Url="https://www.freedownloadmanager.org/" }
+    @{ Id=35; Group="Tien ich & Don dep";  Name="Windhawk";                                Source="WinGet"; Winget="RamenSoftware.Windhawk";           ExtraWinget=$null; Url="https://windhawk.net/" }
+    @{ Id=36; Group="Tien ich & Don dep";  Name="Flow Launcher";                           Source="WinGet"; Winget="Flow-Launcher.Flow-Launcher";      ExtraWinget=$null; Url="https://www.flowlauncher.com/" }
+    @{ Id=37; Group="Tien ich & Don dep";  Name="CPU-Z";                                   Source="WinGet"; Winget="CPUID.CPU-Z";                      ExtraWinget=$null; Url="https://www.cpuid.com/softwares/cpu-z.html" }
+    @{ Id=38; Group="Tien ich & Don dep";  Name="CrystalDiskInfo";                         Source="WinGet"; Winget="CrystalDewWorld.CrystalDiskInfo";  ExtraWinget=$null; Url="https://crystalmark.info/en/software/crystaldiskinfo/" }
+
+    # --- Van phong & Media ---
+    @{ Id=39; Group="Van phong & Media";   Name="ONLYOFFICE Desktop";                      Source="WinGet"; Winget="ONLYOFFICE.DesktopEditors";        ExtraWinget=$null; Url="https://www.onlyoffice.com/" }
+    @{ Id=40; Group="Van phong & Media";   Name="LibreOffice";                             Source="WinGet"; Winget="TheDocumentFoundation.LibreOffice"; ExtraWinget=$null; Url="https://www.libreoffice.org/" }
+    @{ Id=41; Group="Van phong & Media";   Name="VLC Media Player";                        Source="WinGet"; Winget="VideoLAN.VLC";                     ExtraWinget=$null; Url="https://www.videolan.org/" }
+    @{ Id=42; Group="Van phong & Media";   Name="OBS Studio";                              Source="WinGet"; Winget="OBSProject.OBSStudio";             ExtraWinget=$null; Url="https://obsproject.com/" }
+    @{ Id=43; Group="Van phong & Media";   Name="ShareX";                                  Source="WinGet"; Winget="ShareX.ShareX";                    ExtraWinget=$null; Url="https://getsharex.com/" }
+    @{ Id=44; Group="Van phong & Media";   Name="SumatraPDF";                              Source="WinGet"; Winget="SumatraPDF.SumatraPDF";            ExtraWinget=$null; Url="https://www.sumatrapdfreader.org/" }
+
+    # --- Lap trinh & Gaming ---
+    @{ Id=45; Group="Lap trinh & Gaming";  Name="Visual Studio Code";                      Source="WinGet"; Winget="Microsoft.VisualStudioCode";       ExtraWinget=$null; Url="https://code.visualstudio.com/" }
+    @{ Id=46; Group="Lap trinh & Gaming";  Name="Git";                                     Source="WinGet"; Winget="Git.Git";                          ExtraWinget=$null; Url="https://git-scm.com/" }
+    @{ Id=47; Group="Lap trinh & Gaming";  Name="Notepad++";                               Source="WinGet"; Winget="Notepad++.Notepad++";              ExtraWinget=$null; Url="https://notepad-plus-plus.org/" }
+    @{ Id=48; Group="Lap trinh & Gaming";  Name="Windows Terminal";                        Source="WinGet"; Winget="Microsoft.WindowsTerminal";        ExtraWinget=$null; Url="https://aka.ms/terminal" }
+    @{ Id=49; Group="Lap trinh & Gaming";  Name="Playnite";                                Source="WinGet"; Winget="Playnite.Playnite";                ExtraWinget=$null; Url="https://playnite.link/" }
+    @{ Id=50; Group="Lap trinh & Gaming";  Name="Modrinth App";                            Source="WinGet"; Winget="Modrinth.ModrinthApp";             ExtraWinget=$null; Url="https://modrinth.com/app" }
+
+    # --- Thu vien he thong ---
+    @{ Id=51; Group="Thu vien he thong";   Name="Visual C++ Redistributable AIO (2015-2022) & .NET Desktop Runtime 8"; Source="WinGet"; Winget="Microsoft.VCRedist.2015+.x64"; ExtraWinget="Microsoft.DotNet.DesktopRuntime.8"; Url="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist" }
+)
+
 # [C1] DON DEP CHI TIET 13 BUOC (CO HOI PREFETCH, WINDOWS.OLD, THUNG RAC, HIBERNATE/FAST STARTUP)
 function Invoke-DeepCleanup13Steps {
     Write-Host "=== DON DEP HE THONG (13 BUOC) ===" -ForegroundColor Cyan
@@ -167,38 +241,62 @@ function Invoke-DeepCleanup13Steps {
     Write-Host "Hoan tat 13 buoc don dep." -ForegroundColor Green
 }
 
-# [C2] CAI APP KIEU NINITE (WINGET)
+# [C2] CAI APP KIEU NINITE (51 UNG DUNG - WINGET & WEB)
 function Invoke-WingetBundle {
-    Write-Host "=== CAI APP NHANH (WINGET) ===" -ForegroundColor Cyan
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        Write-Host "Khong tim thay winget. Hay cai App Installer tu Microsoft Store." -ForegroundColor Red
-        return
+    Clear-Host
+    Write-Host "=== CAI APP NHANH (51 UNG DUNG - WINGET & WEB) ===" -ForegroundColor Cyan
+
+    $lastGroup = ""
+    foreach ($app in $script:AppCatalog) {
+        if ($app.Group -ne $lastGroup) {
+            Write-Host ""
+            Write-Host "--- [$($app.Group)] ---" -ForegroundColor Yellow
+            $lastGroup = $app.Group
+        }
+        Write-Host ("  [{0,2}] {1,-54} ({2})" -f $app.Id, $app.Name, $app.Source)
     }
-    $apps = @(
-        @{ Name = "7-Zip"; Id = "7zip.7zip" },
-        @{ Name = "VLC"; Id = "VideoLAN.VLC" },
-        @{ Name = "Brave"; Id = "Brave.Brave" },
-        @{ Name = "PowerToys"; Id = "Microsoft.PowerToys" },
-        @{ Name = "Git"; Id = "Git.Git" }
-    )
-    for ($i = 0; $i -lt $apps.Count; $i++) {
-        Write-Host "[$($i+1)] $($apps[$i].Name) ($($apps[$i].Id))"
-    }
-    $pick = Read-Host "Nhap so cach nhau boi dau phay (vd: 1,2,3) hoac 'A' de cai tat ca"
-    $selected = @()
+
+    Write-Host ""
+    $pick = (Read-Host "Nhap so cach nhau boi dau phay (vd: 1,5,11,28,45), 'A' de cai tat ca, hoac Enter de quay lai").Trim()
+    if ([string]::IsNullOrWhiteSpace($pick)) { return }
+
+    $selectedIds = @()
     if ($pick -match '^(?i)a$') {
-        $selected = $apps
+        $selectedIds = $script:AppCatalog | ForEach-Object { $_.Id }
     } else {
         foreach ($token in ($pick -split ',')) {
-            $idx = 0
-            if ([int]::TryParse($token.Trim(), [ref]$idx) -and $idx -ge 1 -and $idx -le $apps.Count) {
-                $selected += $apps[$idx - 1]
+            $num = 0
+            if ([int]::TryParse($token.Trim(), [ref]$num) -and $num -ge 1 -and $num -le $script:AppCatalog.Count) {
+                if ($selectedIds -notcontains $num) { $selectedIds += $num }
             }
         }
     }
-    foreach ($app in $selected) {
-        Write-Host "Dang cai $($app.Name)..." -ForegroundColor Yellow
-        winget install --id $app.Id --exact --silent --accept-package-agreements --accept-source-agreements
+
+    if ($selectedIds.Count -eq 0) {
+        Write-Host "Khong co muc hop le nao duoc chon." -ForegroundColor Red
+        return
+    }
+
+    $hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+    if (-not $hasWinget) {
+        Write-Host "Khong tim thay winget. Cac muc (WinGet) se mo trang Web du phong." -ForegroundColor Yellow
+    }
+
+    foreach ($id in $selectedIds) {
+        $app = $script:AppCatalog | Where-Object { $_.Id -eq $id }
+        if (-not $app) { continue }
+
+        if ($app.Source -eq "WinGet" -and $hasWinget -and $app.Winget) {
+            Write-Host "[$($app.Id)] Dang cai $($app.Name) ($($app.Winget))..." -ForegroundColor Cyan
+            winget install --id $app.Winget --exact --silent --accept-package-agreements --accept-source-agreements
+            if ($app.ExtraWinget) {
+                Write-Host "[$($app.Id)] Dang cai kem $($app.ExtraWinget)..." -ForegroundColor Cyan
+                winget install --id $app.ExtraWinget --exact --silent --accept-package-agreements --accept-source-agreements
+            }
+        } else {
+            Write-Host "[$($app.Id)] Mo trang tai $($app.Name): $($app.Url)" -ForegroundColor Green
+            Start-Process $app.Url
+        }
     }
 }
 
@@ -421,7 +519,7 @@ while ($true) {
     Write-Host @"
 ================ WIN TOOLKIT (ALL-IN-ONE) ================
 [C1] Don rac 13 buoc (hoi Prefetch / Windows.old / Thung rac / Hibernate)
-[C2] Cai app (winget)    [C3] Fix Wi-Fi & SFC/DISM
+[C2] Cai app (51 app)    [C3] Fix Wi-Fi & SFC/DISM
 [C4] Check license       [C5] Check phan cung
 [C6] An ten icon         [B]  Bo qua kiem tra Win 11 (TPM/RAM/CPU/SecureBoot)
 
