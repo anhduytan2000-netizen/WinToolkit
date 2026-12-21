@@ -1,11 +1,11 @@
-script_content = r'''#Requires -RunAsAdministrator
+script = r'''#Requires -RunAsAdministrator
 [CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Continue'
-$utf8 = [System.Text.UTF8Encoding]::new($false)
-[Console]::OutputEncoding = $utf8
-$OutputEncoding = $utf8
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = $utf8NoBom
+$OutputEncoding = $utf8NoBom
 
 function Pause-Menu {
     Write-Host ""
@@ -24,10 +24,10 @@ function Get-LicenseClassification($Product) {
         return [PSCustomObject]@{ State = "Khong xac dinh"; Channel = "Khac" }
     }
 
-    $status = [int]$Product.LicenseStatus
+    $status   = [int]$Product.LicenseStatus
     $haystack = "$([string]$Product.Name) $([string]$Product.Description)"
+    $channel  = "Khac"
 
-    $channel = "Khac"
     switch -Regex ($haystack) {
         'KMS'    { $channel = "KMS" }
         'OEM'    { $channel = "OEM" }
@@ -70,10 +70,18 @@ function Format-SizeMB([int64]$Bytes) { "{0:N1} MB" -f ($Bytes / 1MB) }
 
 function Toggle-DwordRegistry([string]$Path, [string]$Name, [int]$OnValue = 1, [int]$OffValue = 0) {
     if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
-    $cur = (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue).$Name
+    $cur  = (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue).$Name
     $next = if ($cur -eq $OnValue) { $OffValue } else { $OnValue }
     Set-ItemProperty -LiteralPath $Path -Name $Name -Value $next -Type DWord
     return $next
+}
+
+function Test-WingetAvailable {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Write-Warning "Khong tim thay winget. Hay cai App Installer tu Microsoft Store."
+        return $false
+    }
+    return $true
 }
 
 # DANH MUC 51 UNG DUNG (WINGET / MSSTORE / SCRIPT / WEB)
@@ -135,14 +143,14 @@ function Install-CatalogApp($App) {
     if ($null -eq $App) { return }
     switch ($App.Source) {
         "WinGet" {
-            if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warning "Khong tim thay winget."; return }
+            if (-not (Test-WingetAvailable)) { return }
             winget install --id $App.IdPkg --exact --accept-package-agreements --accept-source-agreements --silent
             if ($App.ExtraPkg) {
                 winget install --id $App.ExtraPkg --exact --accept-package-agreements --accept-source-agreements --silent
             }
         }
         "MSStore" {
-            if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warning "Khong tim thay winget."; return }
+            if (-not (Test-WingetAvailable)) { return }
             winget install --id $App.IdPkg --source msstore --accept-package-agreements --accept-source-agreements --silent
         }
         "Script" {
@@ -160,7 +168,7 @@ function Install-CatalogApp($App) {
 function Invoke-C1-Cleanup13 {
     Write-Host "=== [C1] DON RAC 13 BUOC (TU DONG) ===" -ForegroundColor Cyan
     $driveBefore = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction SilentlyContinue
-    $freeBefore  = [int64]$driveBefore.FreeSpace
+    $freeBefore  = if ($driveBefore) { [int64]$driveBefore.FreeSpace } else { [int64]0 }
 
     $targets = @(
         @{ Step=1;  Name="Temp nguoi dung";        Path=$env:TEMP }
@@ -191,7 +199,9 @@ function Invoke-C1-Cleanup13 {
                 Get-ChildItem -LiteralPath $t.Path -Filter "*.dat" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
             }
             Start-Service -Name FontCache -ErrorAction SilentlyContinue
-        } else { Clear-FolderSafe $t.Path }
+        } else {
+            Clear-FolderSafe $t.Path
+        }
 
         $afterBytes = Get-FolderSizeBytes $t.Path
         $freedBytes = [Math]::Max([int64]0, ($beforeBytes - $afterBytes))
@@ -206,7 +216,8 @@ function Invoke-C1-Cleanup13 {
     $hiberBefore = if (Test-Path -LiteralPath $hiberPath) { [int64](Get-Item -LiteralPath $hiberPath -Force -ErrorAction SilentlyContinue).Length } else { [int64]0 }
     powercfg /hibernate off | Out-Null
     $hiberAfter  = if (Test-Path -LiteralPath $hiberPath) { [int64](Get-Item -LiteralPath $hiberPath -Force -ErrorAction SilentlyContinue).Length } else { [int64]0 }
-    $report.Add([PSCustomObject]@{ Buoc=13; HangMuc="Hibernate / hiberfil.sys"; GiaiPhong=(Format-SizeMB ([Math]::Max([int64]0, $hiberBefore - $hiberAfter))); Bytes=[Math]::Max([int64]0, $hiberBefore - $hiberAfter) })
+    $hiberFreed  = [Math]::Max([int64]0, ($hiberBefore - $hiberAfter))
+    $report.Add([PSCustomObject]@{ Buoc=13; HangMuc="Hibernate / hiberfil.sys"; GiaiPhong=(Format-SizeMB $hiberFreed); Bytes=$hiberFreed })
 
     $sageKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches"
     if (Test-Path -LiteralPath $sageKey) {
@@ -217,7 +228,7 @@ function Invoke-C1-Cleanup13 {
     }
 
     $driveAfter = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction SilentlyContinue
-    $freeAfter  = [int64]$driveAfter.FreeSpace
+    $freeAfter  = if ($driveAfter) { [int64]$driveAfter.FreeSpace } else { [int64]0 }
     $realFreed  = [Math]::Max([int64]0, ($freeAfter - $freeBefore))
     $sumCalc    = [int64](($report | Measure-Object -Property Bytes -Sum).Sum)
 
@@ -255,9 +266,9 @@ function Invoke-C4-CheckLicense {
 
 # [C5] CHECK PHAN CUNG
 function Invoke-C5-CheckHardware {
-    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $cpu   = Get-CimInstance Win32_Processor | Select-Object -First 1
     $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 2)
-    $os  = Get-CimInstance Win32_OperatingSystem
+    $os    = Get-CimInstance Win32_OperatingSystem
     Write-Host "CPU: $($cpu.Name) | RAM: $ramGB GB | OS: $($os.Caption) ($($os.BuildNumber))"
     Get-PhysicalDisk | Select-Object FriendlyName, MediaType, BusType, @{N='SizeGB';E={[math]::Round($_.Size/1GB,1)}}, HealthStatus | Format-Table -AutoSize
 }
@@ -265,23 +276,25 @@ function Invoke-C5-CheckHardware {
 # [C6] AN TEN ICON
 function Invoke-C6-HideIconNames {
     $desktopPath = [Environment]::GetFolderPath('Desktop')
-    $shortcuts = Get-ChildItem -LiteralPath $desktopPath -Filter '*.lnk' -ErrorAction SilentlyContinue
+    $shortcuts   = Get-ChildItem -LiteralPath $desktopPath -Filter '*.lnk' -ErrorAction SilentlyContinue
     if (-not $shortcuts) { Write-Host "Khong co shortcut .lnk tren Desktop." -ForegroundColor Yellow; return }
 
     $zwsp = [string][char]0x200B
     $index = 1; $renamed = 0
     foreach ($item in $shortcuts) {
-        $blankName = ($zwsp * $index) + ".lnk"
+        $blankName  = ($zwsp * $index) + ".lnk"
         $targetPath = Join-Path -Path $desktopPath -ChildPath $blankName
         while (Test-Path -LiteralPath $targetPath) {
             $index++
-            $blankName = ($zwsp * $index) + ".lnk"
+            $blankName  = ($zwsp * $index) + ".lnk"
             $targetPath = Join-Path -Path $desktopPath -ChildPath $blankName
         }
         try {
             Rename-Item -LiteralPath $item.FullName -NewName $blankName -ErrorAction Stop
             $renamed++; $index++
-        } catch { Write-Warning "Loi doi ten '$($item.Name)': $($_.Exception.Message)" }
+        } catch {
+            Write-Warning "Loi doi ten '$($item.Name)': $($_.Exception.Message)"
+        }
     }
     Write-Host "Da an ten cho $renamed icon Desktop." -ForegroundColor Green
 }
@@ -301,10 +314,13 @@ function Invoke-B-Win11BypassMount {
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassSecureBootCheck" -Value 1 -Type DWord
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\MoSetup" -Name "AllowUpgradesWithUnsupportedTPMOrCPU" -Value 1 -Type DWord
 
-    $vol = (Mount-DiskImage -ImagePath $isoPath -PassThru -ErrorAction Stop) | Get-Volume
+    $vol      = (Mount-DiskImage -ImagePath $isoPath -PassThru -ErrorAction Stop) | Get-Volume
     $setupExe = "$($vol.DriveLetter):\setup.exe"
-    if (Test-Path -LiteralPath $setupExe) { Start-Process -FilePath $setupExe }
-    else { Write-Warning "Khong tim thay setup.exe tren o $($vol.DriveLetter):\" }
+    if (Test-Path -LiteralPath $setupExe) {
+        Start-Process -FilePath $setupExe
+    } else {
+        Write-Warning "Khong tim thay setup.exe tren o $($vol.DriveLetter):\"
+    }
 }
 
 function Invoke-MenuOption([string]$Opt) {
@@ -317,8 +333,14 @@ function Invoke-MenuOption([string]$Opt) {
         "C1" { Invoke-C1-Cleanup13 }
         "C2" {
             $script:AppCatalog | Format-Table Id, Group, Name, Source -AutoSize
-            $id = [int](Read-Host "Nhap ID (0 huy)")
-            if ($id -gt 0) { Install-CatalogApp ($script:AppCatalog | Where-Object Id -eq $id | Select-Object -First 1) }
+            $rawId = (Read-Host "Nhap ID (0 huy)").Trim()
+            if ($rawId -match '^\d+$') {
+                $id = [int]$rawId
+                if ($id -gt 0) {
+                    $selected = $script:AppCatalog | Where-Object { $_.Id -eq $id } | Select-Object -First 1
+                    Install-CatalogApp $selected
+                }
+            }
         }
         "C3" { Invoke-C3-FixSystem }
         "C4" { Invoke-C4-CheckLicense }
@@ -341,7 +363,7 @@ function Invoke-MenuOption([string]$Opt) {
         "4"  { Toggle-DwordRegistry $dwm "ColorPrevalence" 1 0 | Out-Null }
         "5"  { Toggle-DwordRegistry $themes "ColorPrevalence" 1 0 | Out-Null }
         "6"  {
-            $img = (Read-Host "Nhap duong dan anh nen").Trim('"')
+            $img = (Read-Host "Nhap duong dan anh nen").Trim('"').Trim()
             if (Test-Path -LiteralPath $img) {
                 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class Wp { [DllImport("user32.dll",SetLastError=true)] public static extern bool SystemParametersInfo(int u,int p,string v,int f); }' -ErrorAction SilentlyContinue
                 [Wp]::SystemParametersInfo(20, 0, $img, 3) | Out-Null
@@ -406,7 +428,7 @@ while ($true) {
 }
 '''
 
-with open("WinToolkit_fixed.ps1", "w", encoding="utf-8-sig", newline="\r\n") as f:
-    f.write(script_content.lstrip("\n"))
+with open("code", "w", encoding="utf-8-sig", newline="\r\n") as f:
+    f.write(script.lstrip("\n"))
 
-print("Saved WinToolkit_fixed.ps1 successfully.")
+print("Wrote file 'code' successfully.")
