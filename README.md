@@ -1,4 +1,4 @@
-# WinToolkit (All-in-One)
+# WinToolkit (All-in-One)(đang sửa lỗi )
 
 ## Giới thiệu
 **WinToolkit** là công cụ PowerShell tích hợp nhiều tiện ích bảo trì, dọn dẹp, kiểm tra phần cứng/bản quyền và tùy biến giao diện Windows 10/11 trong một menu dòng lệnh duy nhất.
