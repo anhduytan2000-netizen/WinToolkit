@@ -1,9 +1,11 @@
-#Requires -RunAsAdministrator
+script_content = r'''#Requires -RunAsAdministrator
 [CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Continue'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
 
 function Pause-Menu {
     Write-Host ""
@@ -18,611 +20,393 @@ function Mask-PartialKey([string]$Key) {
 }
 
 function Get-LicenseClassification($Product) {
-    $status = $Product.LicenseStatus # 0=Unlicensed, 1=Licensed, 2=OOBGrace, 3=OOTGrace, 4=NonGenuineGrace, 5=Notification, 6=ExtendedGrace
-    $desc   = [string]$Product.Description
-    $name   = [string]$Product.Name
-
-    $channel = "Khac"
-    if ($desc -match "KMS" -or $name -match "KMS") { $channel = "KMS" }
-    elseif ($desc -match "OEM" -or $name -match "OEM") { $channel = "OEM" }
-    elseif ($desc -match "MAK") { $channel = "MAK" }
-    elseif ($desc -match "Retail") { $channel = "Retail" }
-
-    switch ($status) {
-        1 {
-            if ($channel -eq "KMS") {
-                $state = "Da kich hoat (KMS / Doanh nghiep)"
-            } elseif ($channel -eq "OEM" -or $channel -eq "Retail" -or $channel -eq "MAK") {
-                $state = "Da kich hoat ban quyen ($channel)"
-            } else {
-                $state = "Da kich hoat ($channel)"
-            }
-        }
-        0 { $state = "Chua kich hoat (Khong co / Chua nap key)" }
-        4 { $state = "Key khong hop le / Canh bao ban quyen (Non-Genuine)" }
-        default { $state = "Trang thai khac (Code: $status, $channel)" }
+    if ($null -eq $Product) {
+        return [PSCustomObject]@{ State = "Khong xac dinh"; Channel = "Khac" }
     }
 
-    [PSCustomObject]@{
-        State   = $state
-        Channel = $channel
+    $status = [int]$Product.LicenseStatus
+    $haystack = "$([string]$Product.Name) $([string]$Product.Description)"
+
+    $channel = "Khac"
+    switch -Regex ($haystack) {
+        'KMS'    { $channel = "KMS" }
+        'OEM'    { $channel = "OEM" }
+        'MAK'    { $channel = "MAK" }
+        'Retail' { $channel = "Retail" }
+    }
+
+    $state = switch ($status) {
+        1 {
+            if ($channel -eq "KMS") { "Da kich hoat (KMS / Doanh nghiep)" }
+            elseif ($channel -in @("OEM", "Retail", "MAK")) { "Da kich hoat ban quyen ($channel)" }
+            else { "Da kich hoat ($channel)" }
+        }
+        0 { "Chua kich hoat (Khong co / Chua nap key)" }
+        4 { "Key khong hop le / Canh bao ban quyen (Non-Genuine)" }
+        default { "Trang thai khac (Code: $status, $channel)" }
+    }
+
+    [PSCustomObject]@{ State = $state; Channel = $channel }
+}
+
+function Clear-FolderSafe([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
-# DANH MUC 51 UNG DUNG (WINGET & WEB)
+function Get-FolderSizeBytes([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return [int64]0 }
+    $sum = (Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue |
+        Where-Object { -not $_.PSIsContainer } |
+        Measure-Object -Property Length -Sum).Sum
+    if ($null -eq $sum) { return [int64]0 }
+    return [int64]$sum
+}
+
+function Format-SizeGB([int64]$Bytes) { "{0:N2} GB" -f ($Bytes / 1GB) }
+function Format-SizeMB([int64]$Bytes) { "{0:N1} MB" -f ($Bytes / 1MB) }
+
+function Toggle-DwordRegistry([string]$Path, [string]$Name, [int]$OnValue = 1, [int]$OffValue = 0) {
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    $cur = (Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue).$Name
+    $next = if ($cur -eq $OnValue) { $OffValue } else { $OnValue }
+    Set-ItemProperty -LiteralPath $Path -Name $Name -Value $next -Type DWord
+    return $next
+}
+
+# DANH MUC 51 UNG DUNG (WINGET / MSSTORE / SCRIPT / WEB)
 $script:AppCatalog = @(
-    # --- Trinh duyet Web ---
-    @{ Id=1;  Group="Trinh duyet Web";     Name="Google Chrome";                           Source="WinGet"; Winget="Google.Chrome";                    ExtraWinget=$null; Url="https://www.google.com/chrome/" }
-    @{ Id=2;  Group="Trinh duyet Web";     Name="Chromium";                                Source="WinGet"; Winget="Hibbiki.Chromium";                 ExtraWinget=$null; Url="https://www.chromium.org/" }
-    @{ Id=3;  Group="Trinh duyet Web";     Name="Zen Browser";                             Source="WinGet"; Winget="Zen-Team.Zen-Browser";             ExtraWinget=$null; Url="https://zen-browser.app/" }
-    @{ Id=4;  Group="Trinh duyet Web";     Name="Coc Coc";                                 Source="WinGet"; Winget="CocCoc.CocCoc";                    ExtraWinget=$null; Url="https://coccoc.com/" }
-    @{ Id=5;  Group="Trinh duyet Web";     Name="Brave";                                   Source="WinGet"; Winget="Brave.Brave";                      ExtraWinget=$null; Url="https://brave.com/" }
-    @{ Id=6;  Group="Trinh duyet Web";     Name="Mozilla Firefox";                         Source="WinGet"; Winget="Mozilla.Firefox";                  ExtraWinget=$null; Url="https://www.mozilla.org/firefox/" }
-    @{ Id=7;  Group="Trinh duyet Web";     Name="Vivaldi";                                 Source="WinGet"; Winget="Vivaldi.Vivaldi";                  ExtraWinget=$null; Url="https://vivaldi.com/" }
-    @{ Id=8;  Group="Trinh duyet Web";     Name="Supermium";                               Source="WinGet"; Winget="win32ss.Supermium";                ExtraWinget=$null; Url="https://github.com/win32ss/supermium/releases" }
-
-    # --- Bo go Tieng Viet ---
-    @{ Id=9;  Group="Bo go Tieng Viet";    Name="EVKey";                                   Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://evkeyvn.com/" }
-    @{ Id=10; Group="Bo go Tieng Viet";    Name="UniKey";                                  Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.unikey.org/" }
-    @{ Id=11; Group="Bo go Tieng Viet";    Name="OpenKey";                                 Source="WinGet"; Winget="TuyenVu.OpenKey";                  ExtraWinget=$null; Url="https://github.com/tuyenvm/OpenKey/releases" }
-    @{ Id=12; Group="Bo go Tieng Viet";    Name="GoTiengViet";                             Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.trankynam.com/gotv/" }
-    @{ Id=13; Group="Bo go Tieng Viet";    Name="VietKey";                                 Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.vietkey.org/" }
-
-    # --- Nhan tin & Mang XH ---
-    @{ Id=14; Group="Nhan tin & Mang XH";  Name="Zalo PC";                                 Source="WinGet"; Winget="VNG.Zalo";                         ExtraWinget=$null; Url="https://chat.zalo.me/" }
-    @{ Id=15; Group="Nhan tin & Mang XH";  Name="Messenger (FMess)";                       Source="Web";    Winget=$null;                              ExtraWinget=$null; Url="https://www.messenger.com/" }
-    @{ Id=16; Group="Nhan tin & Mang XH";  Name="Telegram Desktop";                        Source="WinGet"; Winget="Telegram.TelegramDesktop";         ExtraWinget=$null; Url="https://desktop.telegram.org/" }
-    @{ Id=17; Group="Nhan tin & Mang XH";  Name="Discord";                                 Source="WinGet"; Winget="Discord.Discord";                  ExtraWinget=$null; Url="https://discord.com/" }
-    @{ Id=18; Group="Nhan tin & Mang XH";  Name="WhatsApp";                                Source="WinGet"; Winget="9NKSQGP7F2NH";                     ExtraWinget=$null; Url="https://www.whatsapp.com/download" }
-    @{ Id=19; Group="Nhan tin & Mang XH";  Name="Zoom";                                    Source="WinGet"; Winget="Zoom.Zoom";                        ExtraWinget=$null; Url="https://zoom.us/download" }
-
-    # --- Gia lap Android ---
-    @{ Id=20; Group="Gia lap Android";     Name="BlueStacks 5";                            Source="WinGet"; Winget="BlueStacks.BlueStacks5";           ExtraWinget=$null; Url="https://www.bluestacks.com/" }
-    @{ Id=21; Group="Gia lap Android";     Name="LDPlayer 9";                              Source="WinGet"; Winget="Xuanzhi.LDPlayer9";                ExtraWinget=$null; Url="https://www.ldplayer.net/" }
-    @{ Id=22; Group="Gia lap Android";     Name="NoxPlayer";                               Source="WinGet"; Winget="BigNox.NoxPlayer";                 ExtraWinget=$null; Url="https://www.bignox.com/" }
-    @{ Id=23; Group="Gia lap Android";     Name="MEmu Play";                               Source="WinGet"; Winget="Microvirt.MEmu";                   ExtraWinget=$null; Url="https://www.memuplay.com/" }
-
-    # --- Trinh quan ly goi ---
-    @{ Id=24; Group="Trinh quan ly goi";   Name="Chocolatey";                              Source="WinGet"; Winget="Chocolatey.Chocolatey";            ExtraWinget=$null; Url="https://chocolatey.org/install" }
-    @{ Id=25; Group="Trinh quan ly goi";   Name="WinGet (App Installer)";                  Source="WinGet"; Winget="Microsoft.AppInstaller";           ExtraWinget=$null; Url="https://aka.ms/getwinget" }
-    @{ Id=26; Group="Trinh quan ly goi";   Name="UniGetUI (WingetUI)";                     Source="WinGet"; Winget="MartiCliment.UniGetUI";            ExtraWinget=$null; Url="https://github.com/MartiCliment/UniGetUI/releases" }
-
-    # --- Nen & Giai nen ---
-    @{ Id=27; Group="Nen & Giai nen";      Name="NanaZip";                                 Source="WinGet"; Winget="M2Team.NanaZip";                   ExtraWinget=$null; Url="https://github.com/M2Team/NanaZip/releases" }
-    @{ Id=28; Group="Nen & Giai nen";      Name="7-Zip";                                   Source="WinGet"; Winget="7zip.7zip";                        ExtraWinget=$null; Url="https://7-zip.org/" }
-    @{ Id=29; Group="Nen & Giai nen";      Name="WinRAR";                                  Source="WinGet"; Winget="RARLab.WinRAR";                    ExtraWinget=$null; Url="https://www.win-rar.com/" }
-
-    # --- Tien ich & Don dep ---
-    @{ Id=30; Group="Tien ich & Don dep";  Name="Revo Uninstaller Free";                   Source="WinGet"; Winget="RevoUninstaller.RevoUninstaller";  ExtraWinget=$null; Url="https://www.revouninstaller.com/" }
-    @{ Id=31; Group="Tien ich & Don dep";  Name="WizTree";                                 Source="WinGet"; Winget="AntibodySoftware.WizTree";         ExtraWinget=$null; Url="https://diskanalyzer.com/" }
-    @{ Id=32; Group="Tien ich & Don dep";  Name="Everything Search";                       Source="WinGet"; Winget="voidtools.Everything";             ExtraWinget=$null; Url="https://www.voidtools.com/" }
-    @{ Id=33; Group="Tien ich & Don dep";  Name="LocalSend";                               Source="WinGet"; Winget="LocalSend.LocalSend";              ExtraWinget=$null; Url="https://localsend.org/" }
-    @{ Id=34; Group="Tien ich & Don dep";  Name="Free Download Manager (FDM)";             Source="WinGet"; Winget="SoftDeluxe.FreeDownloadManager";   ExtraWinget=$null; Url="https://www.freedownloadmanager.org/" }
-    @{ Id=35; Group="Tien ich & Don dep";  Name="Windhawk";                                Source="WinGet"; Winget="RamenSoftware.Windhawk";           ExtraWinget=$null; Url="https://windhawk.net/" }
-    @{ Id=36; Group="Tien ich & Don dep";  Name="Flow Launcher";                           Source="WinGet"; Winget="Flow-Launcher.Flow-Launcher";      ExtraWinget=$null; Url="https://www.flowlauncher.com/" }
-    @{ Id=37; Group="Tien ich & Don dep";  Name="CPU-Z";                                   Source="WinGet"; Winget="CPUID.CPU-Z";                      ExtraWinget=$null; Url="https://www.cpuid.com/softwares/cpu-z.html" }
-    @{ Id=38; Group="Tien ich & Don dep";  Name="CrystalDiskInfo";                         Source="WinGet"; Winget="CrystalDewWorld.CrystalDiskInfo";  ExtraWinget=$null; Url="https://crystalmark.info/en/software/crystaldiskinfo/" }
-
-    # --- Van phong & Media ---
-    @{ Id=39; Group="Van phong & Media";   Name="ONLYOFFICE Desktop";                      Source="WinGet"; Winget="ONLYOFFICE.DesktopEditors";        ExtraWinget=$null; Url="https://www.onlyoffice.com/" }
-    @{ Id=40; Group="Van phong & Media";   Name="LibreOffice";                             Source="WinGet"; Winget="TheDocumentFoundation.LibreOffice"; ExtraWinget=$null; Url="https://www.libreoffice.org/" }
-    @{ Id=41; Group="Van phong & Media";   Name="VLC Media Player";                        Source="WinGet"; Winget="VideoLAN.VLC";                     ExtraWinget=$null; Url="https://www.videolan.org/" }
-    @{ Id=42; Group="Van phong & Media";   Name="OBS Studio";                              Source="WinGet"; Winget="OBSProject.OBSStudio";             ExtraWinget=$null; Url="https://obsproject.com/" }
-    @{ Id=43; Group="Van phong & Media";   Name="ShareX";                                  Source="WinGet"; Winget="ShareX.ShareX";                    ExtraWinget=$null; Url="https://getsharex.com/" }
-    @{ Id=44; Group="Van phong & Media";   Name="SumatraPDF";                              Source="WinGet"; Winget="SumatraPDF.SumatraPDF";            ExtraWinget=$null; Url="https://www.sumatrapdfreader.org/" }
-
-    # --- Lap trinh & Gaming ---
-    @{ Id=45; Group="Lap trinh & Gaming";  Name="Visual Studio Code";                      Source="WinGet"; Winget="Microsoft.VisualStudioCode";       ExtraWinget=$null; Url="https://code.visualstudio.com/" }
-    @{ Id=46; Group="Lap trinh & Gaming";  Name="Git";                                     Source="WinGet"; Winget="Git.Git";                          ExtraWinget=$null; Url="https://git-scm.com/" }
-    @{ Id=47; Group="Lap trinh & Gaming";  Name="Notepad++";                               Source="WinGet"; Winget="Notepad++.Notepad++";              ExtraWinget=$null; Url="https://notepad-plus-plus.org/" }
-    @{ Id=48; Group="Lap trinh & Gaming";  Name="Windows Terminal";                        Source="WinGet"; Winget="Microsoft.WindowsTerminal";        ExtraWinget=$null; Url="https://aka.ms/terminal" }
-    @{ Id=49; Group="Lap trinh & Gaming";  Name="Playnite";                                Source="WinGet"; Winget="Playnite.Playnite";                ExtraWinget=$null; Url="https://playnite.link/" }
-    @{ Id=50; Group="Lap trinh & Gaming";  Name="Modrinth App";                            Source="WinGet"; Winget="Modrinth.ModrinthApp";             ExtraWinget=$null; Url="https://modrinth.com/app" }
-
-    # --- Thu vien he thong ---
-    @{ Id=51; Group="Thu vien he thong";   Name="Visual C++ Redistributable AIO (2015-2022) & .NET Desktop Runtime 8"; Source="WinGet"; Winget="Microsoft.VCRedist.2015+.x64"; ExtraWinget="Microsoft.DotNet.DesktopRuntime.8"; Url="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist" }
+    @{ Id=1;  Group="Trinh duyet Web";    Name="Google Chrome";          Source="WinGet";  IdPkg="Google.Chrome";                   ExtraPkg=$null; Url="https://www.google.com/chrome/" }
+    @{ Id=2;  Group="Trinh duyet Web";    Name="Chromium";               Source="WinGet";  IdPkg="Hibbiki.Chromium";                ExtraPkg=$null; Url="https://www.chromium.org/" }
+    @{ Id=3;  Group="Trinh duyet Web";    Name="Zen Browser";            Source="WinGet";  IdPkg="Zen-Team.Zen-Browser";            ExtraPkg=$null; Url="https://zen-browser.app/" }
+    @{ Id=4;  Group="Trinh duyet Web";    Name="Coc Coc";                Source="WinGet";  IdPkg="CocCoc.CocCoc";                   ExtraPkg=$null; Url="https://coccoc.com/" }
+    @{ Id=5;  Group="Trinh duyet Web";    Name="Brave";                  Source="WinGet";  IdPkg="Brave.Brave";                     ExtraPkg=$null; Url="https://brave.com/" }
+    @{ Id=6;  Group="Trinh duyet Web";    Name="Mozilla Firefox";        Source="WinGet";  IdPkg="Mozilla.Firefox";                 ExtraPkg=$null; Url="https://www.mozilla.org/firefox/" }
+    @{ Id=7;  Group="Trinh duyet Web";    Name="Vivaldi";                Source="WinGet";  IdPkg="Vivaldi.Vivaldi";                 ExtraPkg=$null; Url="https://vivaldi.com/" }
+    @{ Id=8;  Group="Trinh duyet Web";    Name="Supermium";              Source="WinGet";  IdPkg="win32ss.Supermium";               ExtraPkg=$null; Url="https://github.com/win32ss/supermium/releases" }
+    @{ Id=9;  Group="Bo go Tieng Viet";   Name="EVKey";                  Source="Web";     IdPkg=$null;                             ExtraPkg=$null; Url="https://evkeyvn.com/" }
+    @{ Id=10; Group="Bo go Tieng Viet";   Name="UniKey";                 Source="Web";     IdPkg=$null;                             ExtraPkg=$null; Url="https://www.unikey.org/" }
+    @{ Id=11; Group="Bo go Tieng Viet";   Name="OpenKey";                Source="WinGet";  IdPkg="TuyenVu.OpenKey";                 ExtraPkg=$null; Url="https://github.com/tuyenvm/OpenKey/releases" }
+    @{ Id=12; Group="Bo go Tieng Viet";   Name="GoTiengViet";            Source="Web";     IdPkg=$null;                             ExtraPkg=$null; Url="https://www.trankynam.com/gotv/" }
+    @{ Id=13; Group="Bo go Tieng Viet";   Name="VietKey";                Source="Web";     IdPkg=$null;                             ExtraPkg=$null; Url="https://www.vietkey.org/" }
+    @{ Id=14; Group="Nhan tin & Mang XH"; Name="Zalo PC";                Source="WinGet";  IdPkg="VNG.Zalo";                        ExtraPkg=$null; Url="https://chat.zalo.me/" }
+    @{ Id=15; Group="Nhan tin & Mang XH"; Name="Messenger (FMess)";        Source="Web";     IdPkg=$null;                             ExtraPkg=$null; Url="https://www.messenger.com/" }
+    @{ Id=16; Group="Nhan tin & Mang XH"; Name="Telegram Desktop";       Source="WinGet";  IdPkg="Telegram.TelegramDesktop";        ExtraPkg=$null; Url="https://desktop.telegram.org/" }
+    @{ Id=17; Group="Nhan tin & Mang XH"; Name="Discord";                Source="WinGet";  IdPkg="Discord.Discord";                 ExtraPkg=$null; Url="https://discord.com/" }
+    @{ Id=18; Group="Nhan tin & Mang XH"; Name="WhatsApp";               Source="MSStore"; IdPkg="9NKSQGP7F2NH";                    ExtraPkg=$null; Url="https://www.whatsapp.com/download" }
+    @{ Id=19; Group="Nhan tin & Mang XH"; Name="Zoom";                   Source="WinGet";  IdPkg="Zoom.Zoom";                       ExtraPkg=$null; Url="https://zoom.us/download" }
+    @{ Id=20; Group="Gia lap Android";    Name="BlueStacks 5";           Source="WinGet";  IdPkg="BlueStacks.BlueStacks5";          ExtraPkg=$null; Url="https://www.bluestacks.com/" }
+    @{ Id=21; Group="Gia lap Android";    Name="LDPlayer 9";             Source="WinGet";  IdPkg="Xuanzhi.LDPlayer9";               ExtraPkg=$null; Url="https://www.ldplayer.net/" }
+    @{ Id=22; Group="Gia lap Android";    Name="NoxPlayer";              Source="WinGet";  IdPkg="BigNox.NoxPlayer";                ExtraPkg=$null; Url="https://www.bignox.com/" }
+    @{ Id=23; Group="Gia lap Android";    Name="MEmu Play";              Source="WinGet";  IdPkg="Microvirt.MEmu";                  ExtraPkg=$null; Url="https://www.memuplay.com/" }
+    @{ Id=24; Group="Trinh quan ly goi";  Name="Chocolatey";             Source="Script";  IdPkg=$null;                             ExtraPkg=$null; Url="https://chocolatey.org/install" }
+    @{ Id=25; Group="Trinh quan ly goi";  Name="WinGet (App Installer)"; Source="WinGet";  IdPkg="Microsoft.AppInstaller";          ExtraPkg=$null; Url="https://aka.ms/getwinget" }
+    @{ Id=26; Group="Trinh quan ly goi";  Name="UniGetUI";               Source="WinGet";  IdPkg="MartiCliment.UniGetUI";           ExtraPkg=$null; Url="https://github.com/MartiCliment/UniGetUI/releases" }
+    @{ Id=27; Group="Nen & Giai nen";     Name="NanaZip";                Source="WinGet";  IdPkg="M2Team.NanaZip";                  ExtraPkg=$null; Url="https://github.com/M2Team/NanaZip/releases" }
+    @{ Id=28; Group="Nen & Giai nen";     Name="7-Zip";                  Source="WinGet";  IdPkg="7zip.7zip";                       ExtraPkg=$null; Url="https://7-zip.org/" }
+    @{ Id=29; Group="Nen & Giai nen";     Name="WinRAR";                 Source="WinGet";  IdPkg="RARLab.WinRAR";                   ExtraPkg=$null; Url="https://www.win-rar.com/" }
+    @{ Id=30; Group="Tien ich & Don dep"; Name="Revo Uninstaller Free";  Source="WinGet";  IdPkg="RevoUninstaller.RevoUninstaller"; ExtraPkg=$null; Url="https://www.revouninstaller.com/" }
+    @{ Id=31; Group="Tien ich & Don dep"; Name="WizTree";                Source="WinGet";  IdPkg="AntibodySoftware.WizTree";        ExtraPkg=$null; Url="https://diskanalyzer.com/" }
+    @{ Id=32; Group="Tien ich & Don dep"; Name="Everything Search";      Source="WinGet";  IdPkg="voidtools.Everything";            ExtraPkg=$null; Url="https://www.voidtools.com/" }
+    @{ Id=33; Group="Tien ich & Don dep"; Name="LocalSend";              Source="WinGet";  IdPkg="LocalSend.LocalSend";             ExtraPkg=$null; Url="https://localsend.org/" }
+    @{ Id=34; Group="Tien ich & Don dep"; Name="Free Download Manager";  Source="WinGet";  IdPkg="SoftDeluxe.FreeDownloadManager";  ExtraPkg=$null; Url="https://www.freedownloadmanager.org/" }
+    @{ Id=35; Group="Tien ich & Don dep"; Name="Windhawk";               Source="WinGet";  IdPkg="RamenSoftware.Windhawk";          ExtraPkg=$null; Url="https://windhawk.net/" }
+    @{ Id=36; Group="Tien ich & Don dep"; Name="Flow Launcher";          Source="WinGet";  IdPkg="Flow-Launcher.Flow-Launcher";     ExtraPkg=$null; Url="https://www.flowlauncher.com/" }
+    @{ Id=37; Group="Tien ich & Don dep"; Name="CPU-Z";                  Source="WinGet";  IdPkg="CPUID.CPU-Z";                     ExtraPkg=$null; Url="https://www.cpuid.com/softwares/cpu-z.html" }
+    @{ Id=38; Group="Tien ich & Don dep"; Name="CrystalDiskInfo";        Source="WinGet";  IdPkg="CrystalDewWorld.CrystalDiskInfo"; ExtraPkg=$null; Url="https://crystalmark.info/en/software/crystaldiskinfo/" }
+    @{ Id=39; Group="Van phong & Media";  Name="ONLYOFFICE Desktop";     Source="WinGet";  IdPkg="ONLYOFFICE.DesktopEditors";       ExtraPkg=$null; Url="https://www.onlyoffice.com/" }
+    @{ Id=40; Group="Van phong & Media";  Name="LibreOffice";            Source="WinGet";  IdPkg="TheDocumentFoundation.LibreOffice";ExtraPkg=$null; Url="https://www.libreoffice.org/" }
+    @{ Id=41; Group="Van phong & Media";  Name="VLC Media Player";       Source="WinGet";  IdPkg="VideoLAN.VLC";                    ExtraPkg=$null; Url="https://www.videolan.org/" }
+    @{ Id=42; Group="Van phong & Media";  Name="OBS Studio";             Source="WinGet";  IdPkg="OBSProject.OBSStudio";            ExtraPkg=$null; Url="https://obsproject.com/" }
+    @{ Id=43; Group="Van phong & Media";  Name="ShareX";                 Source="WinGet";  IdPkg="ShareX.ShareX";                   ExtraPkg=$null; Url="https://getsharex.com/" }
+    @{ Id=44; Group="Van phong & Media";  Name="SumatraPDF";             Source="WinGet";  IdPkg="SumatraPDF.SumatraPDF";           ExtraPkg=$null; Url="https://www.sumatrapdfreader.org/" }
+    @{ Id=45; Group="Lap trinh & Gaming"; Name="Visual Studio Code";     Source="WinGet";  IdPkg="Microsoft.VisualStudioCode";      ExtraPkg=$null; Url="https://code.visualstudio.com/" }
+    @{ Id=46; Group="Lap trinh & Gaming"; Name="Git";                    Source="WinGet";  IdPkg="Git.Git";                         ExtraPkg=$null; Url="https://git-scm.com/" }
+    @{ Id=47; Group="Lap trinh & Gaming"; Name="Notepad++";              Source="WinGet";  IdPkg="Notepad++.Notepad++";             ExtraPkg=$null; Url="https://notepad-plus-plus.org/" }
+    @{ Id=48; Group="Lap trinh & Gaming"; Name="Windows Terminal";       Source="WinGet";  IdPkg="Microsoft.WindowsTerminal";       ExtraPkg=$null; Url="https://aka.ms/terminal" }
+    @{ Id=49; Group="Lap trinh & Gaming"; Name="Playnite";               Source="WinGet";  IdPkg="Playnite.Playnite";               ExtraPkg=$null; Url="https://playnite.link/" }
+    @{ Id=50; Group="Lap trinh & Gaming"; Name="Modrinth App";           Source="WinGet";  IdPkg="Modrinth.ModrinthApp";            ExtraPkg=$null; Url="https://modrinth.com/app" }
+    @{ Id=51; Group="Thu vien he thong";  Name="VC++ Redist & .NET 8";   Source="WinGet";  IdPkg="Microsoft.VCRedist.2015+.x64";  ExtraPkg="Microsoft.DotNet.DesktopRuntime.8"; Url="https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist" }
 )
 
-# [C1] DON DEP CHI TIET 13 BUOC (CO HOI PREFETCH, WINDOWS.OLD, THUNG RAC, HIBERNATE/FAST STARTUP)
-function Invoke-DeepCleanup13Steps {
-    Write-Host "=== DON DEP HE THONG (13 BUOC) ===" -ForegroundColor Cyan
-
-    # 1. Xoa file tam nguoi dung
-    Write-Host "1. Xoa file tam nguoi dung..."
-    Get-ChildItem -Path "$env:TEMP\*" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-
-    # 2. Xoa file tam he thong
-    Write-Host "2. Xoa file tam he thong..."
-    Get-ChildItem -Path "$env:windir\Temp\*" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-
-    # 3. Prefetch (co hoi y/n)
-    Write-Host "3. Prefetch..."
-    $ansPrefetch = (Read-Host "   Xoa cache Prefetch? Lan mo app tiep theo co the cham hon (y/n)").Trim().ToLower()
-    if ($ansPrefetch -eq 'y') {
-        Get-ChildItem -Path "$env:windir\Prefetch\*" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Host "   Da xoa Prefetch." -ForegroundColor Green
-    } else {
-        Write-Host "   Bo qua Prefetch." -ForegroundColor DarkGray
-    }
-
-    # 4. Windows.old (co hoi y/n)
-    Write-Host "4. Windows.old..."
-    $winOld = Join-Path $env:SystemDrive "Windows.old"
-    if (Test-Path -LiteralPath $winOld) {
-        $ansOld = (Read-Host "   Phat hien Windows.old. Xoa vinh vien? (y/n)").Trim().ToLower()
-        if ($ansOld -eq 'y') {
-            takeown /F $winOld /R /A /D Y 2>$null | Out-Null
-            icacls $winOld /grant Administrators:F /T /C /Q 2>$null | Out-Null
-            Remove-Item -LiteralPath $winOld -Recurse -Force -ErrorAction SilentlyContinue
-            Write-Host "   Da xoa Windows.old." -ForegroundColor Green
-        } else {
-            Write-Host "   Bo qua Windows.old." -ForegroundColor DarkGray
+function Install-CatalogApp($App) {
+    if ($null -eq $App) { return }
+    switch ($App.Source) {
+        "WinGet" {
+            if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warning "Khong tim thay winget."; return }
+            winget install --id $App.IdPkg --exact --accept-package-agreements --accept-source-agreements --silent
+            if ($App.ExtraPkg) {
+                winget install --id $App.ExtraPkg --exact --accept-package-agreements --accept-source-agreements --silent
+            }
         }
-    } else {
-        Write-Host "   Khong co."
+        "MSStore" {
+            if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warning "Khong tim thay winget."; return }
+            winget install --id $App.IdPkg --source msstore --accept-package-agreements --accept-source-agreements --silent
+        }
+        "Script" {
+            if ($App.Name -eq "Chocolatey") {
+                Set-ExecutionPolicy Bypass -Scope Process -Force
+                [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+                Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+            } else { Start-Process $App.Url }
+        }
+        default { Start-Process $App.Url }
     }
+}
 
-    # 5. Thung rac (co hoi y/n)
-    Write-Host "5. Thung rac..."
-    $ansRecycle = (Read-Host "   Don sach Thung rac? Khong khoi phuc duoc (y/n)").Trim().ToLower()
-    if ($ansRecycle -eq 'y') {
-        Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-        Write-Host "   Da don." -ForegroundColor Green
-    } else {
-        Write-Host "   Bo qua Thung rac." -ForegroundColor DarkGray
-    }
+# [C1] DON RAC 13 BUOC (TU DONG KIEU DISK CLEANUP + BAO GB)
+function Invoke-C1-Cleanup13 {
+    Write-Host "=== [C1] DON RAC 13 BUOC (TU DONG) ===" -ForegroundColor Cyan
+    $driveBefore = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction SilentlyContinue
+    $freeBefore  = [int64]$driveBefore.FreeSpace
 
-    # 6. Xoa cache trinh duyet
-    Write-Host "6. Xoa cache trinh duyet..."
-    $browserCaches = @(
-        "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Cache\*",
-        "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Code Cache\*",
-        "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Cache\*",
-        "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Code Cache\*",
-        "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Cache\*",
-        "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Code Cache\*"
+    $targets = @(
+        @{ Step=1;  Name="Temp nguoi dung";        Path=$env:TEMP }
+        @{ Step=2;  Name="Temp he thong";          Path="$env:windir\Temp" }
+        @{ Step=3;  Name="Prefetch cache";         Path="$env:windir\Prefetch" }
+        @{ Step=4;  Name="Windows.old";            Path="$env:SystemDrive\Windows.old" }
+        @{ Step=6;  Name="Windows Update cache";   Path="$env:windir\SoftwareDistribution\Download" }
+        @{ Step=7;  Name="Thumbnail & Icon cache"; Path="$env:LOCALAPPDATA\Microsoft\Windows\Explorer" }
+        @{ Step=8;  Name="CBS Logs";               Path="$env:windir\Logs\CBS" }
+        @{ Step=9;  Name="Delivery Optimization";  Path="$env:windir\SoftwareDistribution\DeliveryOptimization" }
+        @{ Step=10; Name="WER Archive";            Path="$env:ProgramData\Microsoft\Windows\WER\ReportArchive" }
+        @{ Step=11; Name="WER Queue";              Path="$env:ProgramData\Microsoft\Windows\WER\ReportQueue" }
+        @{ Step=12; Name="Font Cache";             Path="$env:windir\ServiceProfiles\LocalService\AppData\Local\FontCache" }
     )
-    foreach ($bc in $browserCaches) {
-        Get-ChildItem -Path $bc -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+    $report = New-Object System.Collections.Generic.List[object]
+    foreach ($t in $targets) {
+        $beforeBytes = Get-FolderSizeBytes $t.Path
+        if ($t.Step -eq 4 -and (Test-Path -LiteralPath $t.Path)) {
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c takeown /F `"$($t.Path)`" /R /A /D Y && icacls `"$($t.Path)`" /grant Administrators:F /T /C && rd /s /q `"$($t.Path)`"" -Wait -NoNewWindow
+        } elseif ($t.Step -eq 6) {
+            Stop-Service -Name wuauserv, bits -Force -ErrorAction SilentlyContinue
+            Clear-FolderSafe $t.Path
+            Start-Service -Name wuauserv, bits -ErrorAction SilentlyContinue
+        } elseif ($t.Step -eq 12) {
+            Stop-Service -Name FontCache -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $t.Path) {
+                Get-ChildItem -LiteralPath $t.Path -Filter "*.dat" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+            Start-Service -Name FontCache -ErrorAction SilentlyContinue
+        } else { Clear-FolderSafe $t.Path }
+
+        $afterBytes = Get-FolderSizeBytes $t.Path
+        $freedBytes = [Math]::Max([int64]0, ($beforeBytes - $afterBytes))
+        $report.Add([PSCustomObject]@{ Buoc=$t.Step; HangMuc=$t.Name; GiaiPhong=(Format-SizeMB $freedBytes); Bytes=$freedBytes })
     }
 
-    # 7. Hibernate & Fast Startup (co hoi y/n)
-    Write-Host "7. Hibernate & Fast Startup..."
-    $ansHiber = (Read-Host "   Tat Hibernate (xoa hiberfil.sys) va tat Fast Startup? (y/n)").Trim().ToLower()
-    if ($ansHiber -eq 'y') {
-        powercfg -h off | Out-Null
-        $pwrKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power"
-        if (Test-Path $pwrKey) {
-            Set-ItemProperty -Path $pwrKey -Name "HiberbootEnabled" -Value 0 -Type DWord -ErrorAction SilentlyContinue
-        }
-        Write-Host "   Da tat Hibernate va Fast Startup." -ForegroundColor Green
-    } else {
-        Write-Host "   Giu nguyen Hibernate / Fast Startup." -ForegroundColor DarkGray
-    }
-
-    # 8. Xoa file tai ve cua Windows Update
-    Write-Host "8. Xoa file tai ve cua Windows Update..."
-    Stop-Service -Name wuauserv -Force -ErrorAction SilentlyContinue
-    Get-ChildItem -Path "$env:windir\SoftwareDistribution\Download\*" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    Start-Service -Name wuauserv -ErrorAction SilentlyContinue
-
-    # 9. Xoa bao cao loi & Crash Dumps
-    Write-Host "9. Xoa bao cao loi & Crash Dumps..."
-    Get-ChildItem -Path "$env:LOCALAPPDATA\CrashDumps\*", "$env:ProgramData\Microsoft\Windows\WER\*" -Force -ErrorAction SilentlyContinue |
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path "$env:windir\MEMORY.DMP") { Remove-Item "$env:windir\MEMORY.DMP" -Force -ErrorAction SilentlyContinue }
-
-    # 10. Xoa cache Delivery Optimization
-    Write-Host "10. Xoa cache Delivery Optimization..."
-    Stop-Service -Name DoSvc -Force -ErrorAction SilentlyContinue
-    Get-ChildItem -Path "$env:windir\SoftwareDistribution\DeliveryOptimization\*", "$env:windir\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache\*" -Force -ErrorAction SilentlyContinue |
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    Start-Service -Name DoSvc -ErrorAction SilentlyContinue
-
-    # 11. Xoa cache anh thu nho & Microsoft Store
-    Write-Host "11. Xoa cache anh thu nho & Microsoft Store..."
-    Get-ChildItem -Path "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\thumbcache_*.db", "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache_*.db" -Force -ErrorAction SilentlyContinue |
-        Remove-Item -Force -ErrorAction SilentlyContinue
-    if (Get-Command wsreset.exe -ErrorAction SilentlyContinue) {
-        Start-Process -FilePath "wsreset.exe" -WindowStyle Hidden -ErrorAction SilentlyContinue
-    }
-
-    # 12. Xoa log & lam moi DNS
-    Write-Host "12. Xoa log & lam moi DNS..."
-    Get-ChildItem -Path "$env:windir\Logs\CBS\*.log", "$env:windir\Panther\*.log" -Force -ErrorAction SilentlyContinue |
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Clear-RecycleBin -Force -ErrorAction SilentlyContinue
     Clear-DnsClientCache -ErrorAction SilentlyContinue
     ipconfig /flushdns | Out-Null
 
-    # 13. Don dia Windows (Disk Cleanup)
-    Write-Host "13. Don dia Windows (Disk Cleanup)..."
-    Start-Process -FilePath "cleanmgr.exe" -ArgumentList "/d $env:SystemDrive" -Wait -ErrorAction SilentlyContinue
+    $hiberPath   = "$env:SystemDrive\hiberfil.sys"
+    $hiberBefore = if (Test-Path -LiteralPath $hiberPath) { [int64](Get-Item -LiteralPath $hiberPath -Force -ErrorAction SilentlyContinue).Length } else { [int64]0 }
+    powercfg /hibernate off | Out-Null
+    $hiberAfter  = if (Test-Path -LiteralPath $hiberPath) { [int64](Get-Item -LiteralPath $hiberPath -Force -ErrorAction SilentlyContinue).Length } else { [int64]0 }
+    $report.Add([PSCustomObject]@{ Buoc=13; HangMuc="Hibernate / hiberfil.sys"; GiaiPhong=(Format-SizeMB ([Math]::Max([int64]0, $hiberBefore - $hiberAfter))); Bytes=[Math]::Max([int64]0, $hiberBefore - $hiberAfter) })
 
-    Write-Host "Hoan tat 13 buoc don dep." -ForegroundColor Green
+    $sageKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches"
+    if (Test-Path -LiteralPath $sageKey) {
+        Get-ChildItem -Path $sageKey -ErrorAction SilentlyContinue | ForEach-Object {
+            New-ItemProperty -Path $_.PSPath -Name "StateFlags0001" -Value 2 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+        }
+        Start-Process -FilePath "cleanmgr.exe" -ArgumentList "/sagerun:1" -Wait -NoNewWindow -ErrorAction SilentlyContinue
+    }
+
+    $driveAfter = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction SilentlyContinue
+    $freeAfter  = [int64]$driveAfter.FreeSpace
+    $realFreed  = [Math]::Max([int64]0, ($freeAfter - $freeBefore))
+    $sumCalc    = [int64](($report | Measure-Object -Property Bytes -Sum).Sum)
+
+    $report | Sort-Object Buoc | Format-Table Buoc, HangMuc, GiaiPhong -AutoSize
+    Write-Host ("Trong truoc: {0} | Trong sau: {1} | Giai phong thuc te: {2} (uoc tinh: {3})" -f (Format-SizeGB $freeBefore), (Format-SizeGB $freeAfter), (Format-SizeGB $realFreed), (Format-SizeGB $sumCalc)) -ForegroundColor Green
+
+    try {
+        $wshell = New-Object -ComObject WScript.Shell
+        $wshell.Popup("Da don dep xong o $env:SystemDrive!`nGiai phong thuc te: $(Format-SizeGB $realFreed)`nTrong truoc: $(Format-SizeGB $freeBefore) -> Trong sau: $(Format-SizeGB $freeAfter)", 0, "WinToolkit - Disk Cleanup", 64) | Out-Null
+    } catch {}
 }
 
-# [C2] CAI APP KIEU NINITE (51 UNG DUNG - WINGET & WEB)
-function Invoke-WingetBundle {
-    Clear-Host
-    Write-Host "=== CAI APP NHANH (51 UNG DUNG - WINGET & WEB) ===" -ForegroundColor Cyan
-
-    $lastGroup = ""
-    foreach ($app in $script:AppCatalog) {
-        if ($app.Group -ne $lastGroup) {
-            Write-Host ""
-            Write-Host "--- [$($app.Group)] ---" -ForegroundColor Yellow
-            $lastGroup = $app.Group
-        }
-        Write-Host ("  [{0,2}] {1,-54} ({2})" -f $app.Id, $app.Name, $app.Source)
-    }
-
-    Write-Host ""
-    $pick = (Read-Host "Nhap so cach nhau boi dau phay (vd: 1,5,11,28,45), 'A' de cai tat ca, hoac Enter de quay lai").Trim()
-    if ([string]::IsNullOrWhiteSpace($pick)) { return }
-
-    $selectedIds = @()
-    if ($pick -match '^(?i)a$') {
-        $selectedIds = $script:AppCatalog | ForEach-Object { $_.Id }
-    } else {
-        foreach ($token in ($pick -split ',')) {
-            $num = 0
-            if ([int]::TryParse($token.Trim(), [ref]$num) -and $num -ge 1 -and $num -le $script:AppCatalog.Count) {
-                if ($selectedIds -notcontains $num) { $selectedIds += $num }
-            }
-        }
-    }
-
-    if ($selectedIds.Count -eq 0) {
-        Write-Host "Khong co muc hop le nao duoc chon." -ForegroundColor Red
-        return
-    }
-
-    $hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
-    if (-not $hasWinget) {
-        Write-Host "Khong tim thay winget. Cac muc (WinGet) se mo trang Web du phong." -ForegroundColor Yellow
-    }
-
-    foreach ($id in $selectedIds) {
-        $app = $script:AppCatalog | Where-Object { $_.Id -eq $id }
-        if (-not $app) { continue }
-
-        if ($app.Source -eq "WinGet" -and $hasWinget -and $app.Winget) {
-            Write-Host "[$($app.Id)] Dang cai $($app.Name) ($($app.Winget))..." -ForegroundColor Cyan
-            winget install --id $app.Winget --exact --silent --accept-package-agreements --accept-source-agreements
-            if ($app.ExtraWinget) {
-                Write-Host "[$($app.Id)] Dang cai kem $($app.ExtraWinget)..." -ForegroundColor Cyan
-                winget install --id $app.ExtraWinget --exact --silent --accept-package-agreements --accept-source-agreements
-            }
-        } else {
-            Write-Host "[$($app.Id)] Mo trang tai $($app.Name): $($app.Url)" -ForegroundColor Green
-            Start-Process $app.Url
-        }
-    }
-}
-
-# [C3] SUA LOI WIFI & SFC / DISM
-function Invoke-RepairNetworkAndSystem {
-    Write-Host "=== SUA LOI WI-FI & SFC / DISM ===" -ForegroundColor Cyan
-    netsh winsock reset | Out-Null
-    netsh int ip reset | Out-Null
+# [C3] FIX WI-FI & SFC/DISM
+function Invoke-C3-FixSystem {
+    Write-Host "=== [C3] FIX WI-FI & SFC/DISM ===" -ForegroundColor Cyan
+    Clear-DnsClientCache -ErrorAction SilentlyContinue
     ipconfig /flushdns | Out-Null
-    Get-NetAdapter -Physical | Where-Object { $_.MediaType -eq '802.11' -or $_.Name -like '*Wi-Fi*' } | ForEach-Object {
-        Restart-NetAdapter -Name $_.Name -Confirm:$false -ErrorAction SilentlyContinue
+    Write-Host "Luu y: DISM /Online /Cleanup-Image /RestoreHealth can ket noi Internet on dinh." -ForegroundColor Yellow
+    if (-not (Test-NetConnection -ComputerName "download.windowsupdate.com" -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
+        Write-Host "Canh bao: Khong kiem tra duoc ket noi toi may chu cap nhat." -ForegroundColor DarkYellow
     }
-    Write-Host "Dang chay DISM RestoreHealth..." -ForegroundColor Yellow
-    DISM /Online /Cleanup-Image /RestoreHealth
-    Write-Host "Dang chay SFC /scannow..." -ForegroundColor Yellow
+    DISM.exe /Online /Cleanup-Image /RestoreHealth
     sfc /scannow
 }
 
-# [C4] KIEM TRA BAN QUYEN WINDOWS & OFFICE + MAINBOARD
-function Show-ActivationReport {
-    Write-Host "=== KIEM TRA BAN QUYEN & PHAN CUNG ===" -ForegroundColor Cyan
-    $os = Get-CimInstance Win32_OperatingSystem
-    $bios = Get-CimInstance Win32_BIOS
-    $board = Get-CimInstance Win32_BaseBoard
-
-    Write-Host "OS        : $($os.Caption) (Build $($os.BuildNumber))"
-    Write-Host "Mainboard : $($board.Manufacturer) $($board.Product)"
-    Write-Host "BIOS      : $($bios.SMBIOSBIOSVersion)"
-
-    $winAppId = "55c92734-d682-4d71-983e-d6ec3f16059f"
-    $officeAppIds = @(
-        "0ff1ce15-a989-479d-af46-f275c6370663",
-        "59a52881-a989-479d-af46-f275c6370663"
-    )
-
-    $licenses = Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationId='$winAppId' OR ApplicationId='$($officeAppIds[0])' OR ApplicationId='$($officeAppIds[1])'" |
-        Where-Object { $_.PartialProductKey -ne $null -or $_.LicenseStatus -eq 1 }
-
-    foreach ($lic in $licenses) {
-        $cls = Get-LicenseClassification $lic
-        $masked = Mask-PartialKey $lic.PartialProductKey
-        Write-Host ("- {0} | Key: {1} | {2}" -f $lic.Name, $masked, $cls.State)
+# [C4] CHECK LICENSE
+function Invoke-C4-CheckLicense {
+    $items = Get-CimInstance -ClassName SoftwareLicensingProduct -ErrorAction SilentlyContinue |
+        Where-Object { $_.PartialProductKey -or $_.ApplicationId -eq '55c92734-d682-4d71-983e-d6ec3f16059f' }
+    foreach ($p in $items) {
+        $cls = Get-LicenseClassification $p
+        Write-Host "$($p.Name) | Key: $(Mask-PartialKey $p.PartialProductKey) | $($cls.State)"
     }
 }
 
 # [C5] CHECK PHAN CUNG
-function Show-HardwareReport {
-    Write-Host "=== THONG TIN PHAN CUNG ===" -ForegroundColor Cyan
+function Invoke-C5-CheckHardware {
     $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-    $ram = Get-CimInstance Win32_PhysicalMemory
-    $gpu = Get-CimInstance Win32_VideoController
-    $disk = Get-PhysicalDisk
-    $bios = Get-CimInstance Win32_BIOS
-    $board = Get-CimInstance Win32_BaseBoard
-    $bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue
-
-    Write-Host "CPU       : $($cpu.Name) ($($cpu.NumberOfCores) cores / $($cpu.NumberOfLogicalProcessors) threads)"
-    $totalRamGB = [math]::Round(($ram | Measure-Object Capacity -Sum).Sum / 1GB, 2)
-    Write-Host "RAM       : $totalRamGB GB"
-    foreach ($g in $gpu) { Write-Host "GPU       : $($g.Name)" }
-    foreach ($d in $disk) {
-        $sizeGB = [math]::Round($d.Size / 1GB, 1)
-        Write-Host ("Disk      : {0} ({1}, {2} GB, Health: {3})" -f $d.FriendlyName, $d.MediaType, $sizeGB, $d.HealthStatus)
-    }
-    Write-Host "Mainboard : $($board.Manufacturer) $($board.Product)"
-    Write-Host "BIOS      : $($bios.SMBIOSBIOSVersion) ($($bios.ReleaseDate))"
-    if ($bat) {
-        Write-Host "Battery   : Charge $($bat.EstimatedChargeRemaining)% | Status: $($bat.BatteryStatus)"
-    } else {
-        Write-Host "Battery   : Khong phat hien pin (Desktop / VM)"
-    }
+    $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 2)
+    $os  = Get-CimInstance Win32_OperatingSystem
+    Write-Host "CPU: $($cpu.Name) | RAM: $ramGB GB | OS: $($os.Caption) ($($os.BuildNumber))"
+    Get-PhysicalDisk | Select-Object FriendlyName, MediaType, BusType, @{N='SizeGB';E={[math]::Round($_.Size/1GB,1)}}, HealthStatus | Format-Table -AutoSize
 }
 
-# [C6] AN TEN ICON DESKTOP
-function Hide-DesktopIconLabels {
-    Write-Host "=== AN TEN ICON DESKTOP ===" -ForegroundColor Cyan
-    $desktop = [Environment]::GetFolderPath("Desktop")
-    Get-ChildItem -Path $desktop -Filter "*.lnk" -ErrorAction SilentlyContinue | ForEach-Object {
-        $shell = New-Object -ComObject WScript.Shell
-        $sc = $shell.CreateShortcut($_.FullName)
-        $targetDir = Split-Path $_.FullName
-        $blankName = Join-Path $targetDir ([char]0x200B + ".lnk")
-        if (-not (Test-Path -LiteralPath $blankName)) {
-            $sc2 = $shell.CreateShortcut($blankName)
-            $sc2.TargetPath = $sc.TargetPath
-            $sc2.Arguments = $sc.Arguments
-            $sc2.IconLocation = $sc.IconLocation
-            $sc2.Save()
+# [C6] AN TEN ICON
+function Invoke-C6-HideIconNames {
+    $desktopPath = [Environment]::GetFolderPath('Desktop')
+    $shortcuts = Get-ChildItem -LiteralPath $desktopPath -Filter '*.lnk' -ErrorAction SilentlyContinue
+    if (-not $shortcuts) { Write-Host "Khong co shortcut .lnk tren Desktop." -ForegroundColor Yellow; return }
+
+    $zwsp = [string][char]0x200B
+    $index = 1; $renamed = 0
+    foreach ($item in $shortcuts) {
+        $blankName = ($zwsp * $index) + ".lnk"
+        $targetPath = Join-Path -Path $desktopPath -ChildPath $blankName
+        while (Test-Path -LiteralPath $targetPath) {
+            $index++
+            $blankName = ($zwsp * $index) + ".lnk"
+            $targetPath = Join-Path -Path $desktopPath -ChildPath $blankName
         }
+        try {
+            Rename-Item -LiteralPath $item.FullName -NewName $blankName -ErrorAction Stop
+            $renamed++; $index++
+        } catch { Write-Warning "Loi doi ten '$($item.Name)': $($_.Exception.Message)" }
     }
-    Write-Host "Da tao ban sao shortcut ten rong (neu can, hay an file goc)." -ForegroundColor Yellow
+    Write-Host "Da an ten cho $renamed icon Desktop." -ForegroundColor Green
 }
 
-# [B] BO QUA KIEM TRA WINDOWS 11 + TU MOUNT ISO + CHAY setup.exe
-function Set-Win11BypassChecks {
-    Write-Host "=== CAU HINH BO QUA KIEM TRA WINDOWS 11 & MOUNT ISO ===" -ForegroundColor Cyan
-
-    # 1. Ghi Registry bypass cho Upgrade / Setup
-    $setupKeys = @(
-        "HKLM:\SYSTEM\Setup\MoSetup",
-        "HKLM:\SYSTEM\Setup\LabConfig"
-    )
-    foreach ($k in $setupKeys) {
-        if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
+# [B] BYPASS WIN 11 + MOUNT ISO & SETUP.EXE
+function Invoke-B-Win11BypassMount {
+    $isoPath = (Read-Host "Nhap duong dan file .iso").Trim('"').Trim()
+    if (-not (Test-Path -LiteralPath $isoPath) -or ([IO.Path]::GetExtension($isoPath).ToLower() -ne '.iso')) {
+        Write-Warning "File .iso khong hop le."; return
     }
-
-    Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\MoSetup" -Name "AllowUpgradesWithUnsupportedTPMOrCPU" -Value 1 -Type DWord
+    foreach ($p in @("HKLM:\SYSTEM\Setup\LabConfig", "HKLM:\SYSTEM\Setup\MoSetup")) {
+        if (-not (Test-Path -LiteralPath $p)) { New-Item -Path $p -Force | Out-Null }
+    }
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassTPMCheck" -Value 1 -Type DWord
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassRAMCheck" -Value 1 -Type DWord
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassCPUCheck" -Value 1 -Type DWord
     Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\LabConfig" -Name "BypassSecureBootCheck" -Value 1 -Type DWord
-    Write-Host "Da ghi LabConfig (TPM, RAM, CPU, SecureBoot) & AllowUpgradesWithUnsupportedTPMOrCPU = 1." -ForegroundColor Green
+    Set-ItemProperty -Path "HKLM:\SYSTEM\Setup\MoSetup" -Name "AllowUpgradesWithUnsupportedTPMOrCPU" -Value 1 -Type DWord
 
-    # 2. Nhap duong dan file ISO (co the keo tha, tu cat dau ngoac kep)
-    $isoPath = (Read-Host "Nhap duong dan file .iso (bo trong neu chi ghi Registry)").Trim('"').Trim()
-    if ([string]::IsNullOrWhiteSpace($isoPath)) {
-        Write-Host "Bo qua mount ISO." -ForegroundColor DarkGray
-        return
-    }
-
-    if (-not (Test-Path -LiteralPath $isoPath) -or ([IO.Path]::GetExtension($isoPath) -ne ".iso")) {
-        Write-Host "Duong dan khong hop le hoac khong phai file .iso." -ForegroundColor Red
-        return
-    }
-
-    # 3. Mount ISO
-    Write-Host "Dang mount ISO..." -ForegroundColor Yellow
-    $diskImg = Mount-DiskImage -ImagePath $isoPath -PassThru -ErrorAction Stop
-    Start-Sleep -Seconds 1
-
-    $vol = $diskImg | Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | Select-Object -First 1
-    if (-not $vol) {
-        Write-Host "Mount thanh cong nhung chua lay duoc ky tu o dia." -ForegroundColor Red
-        return
-    }
-
-    $driveRoot = "$($vol.DriveLetter):\"
-    $setupExe  = Join-Path $driveRoot "setup.exe"
-    Write-Host "Da mount tai: $driveRoot" -ForegroundColor Green
-
-    if (-not (Test-Path -LiteralPath $setupExe)) {
-        Write-Host "Khong tim thay setup.exe trong $driveRoot" -ForegroundColor Red
-        return
-    }
-
-    # 4. Chon cach chay setup.exe
-    Write-Host "Tim thay: $setupExe" -ForegroundColor Cyan
-    Write-Host "  [1] Chay setup.exe binh thuong (da ap dung LabConfig/MoSetup)"
-    Write-Host "  [2] Chay setup.exe /product server (bypass kiem tra khi upgrade tu ISO)"
-    Write-Host "  [0] Khong chay"
-    $mode = (Read-Host "Chon").Trim()
-
-    switch ($mode) {
-        "1" {
-            Write-Host "Dang khoi dong setup.exe..." -ForegroundColor Yellow
-            Start-Process -FilePath $setupExe
-        }
-        "2" {
-            Write-Host "Dang khoi dong setup.exe /product server..." -ForegroundColor Yellow
-            Start-Process -FilePath $setupExe -ArgumentList "/product server"
-        }
-        default {
-            Write-Host "Da bo qua chay setup.exe." -ForegroundColor DarkGray
-        }
-    }
-
-    # 5. Hoi unmount neu can (chi nen unmount sau khi da cai xong)
-    $ansUnmount = (Read-Host "Unmount ISO ngay bay gio? (chi chon y sau khi da cai xong) (y/n)").Trim().ToLower()
-    if ($ansUnmount -eq 'y') {
-        Dismount-DiskImage -ImagePath $isoPath -ErrorAction SilentlyContinue
-        Write-Host "Da unmount ISO." -ForegroundColor Green
-    }
+    $vol = (Mount-DiskImage -ImagePath $isoPath -PassThru -ErrorAction Stop) | Get-Volume
+    $setupExe = "$($vol.DriveLetter):\setup.exe"
+    if (Test-Path -LiteralPath $setupExe) { Start-Process -FilePath $setupExe }
+    else { Write-Warning "Khong tim thay setup.exe tren o $($vol.DriveLetter):\" }
 }
 
-# BO MENU [1]..[17], [P], [A], [R]
-function Invoke-PersonalizeAction([string]$Code) {
-    $themePath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-    $advPath   = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
-    $dwmPath   = "HKCU:\Software\Microsoft\Windows\DWM"
+function Invoke-MenuOption([string]$Opt) {
+    $themes = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+    $dwm    = "HKCU:\Software\Microsoft\Windows\DWM"
+    $adv    = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+    $pol    = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection"
 
-    switch ($Code.ToUpper()) {
-        "1" {
-            $cur = (Get-ItemProperty -Path $themePath -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    switch ($Opt.ToUpper()) {
+        "C1" { Invoke-C1-Cleanup13 }
+        "C2" {
+            $script:AppCatalog | Format-Table Id, Group, Name, Source -AutoSize
+            $id = [int](Read-Host "Nhap ID (0 huy)")
+            if ($id -gt 0) { Install-CatalogApp ($script:AppCatalog | Where-Object Id -eq $id | Select-Object -First 1) }
+        }
+        "C3" { Invoke-C3-FixSystem }
+        "C4" { Invoke-C4-CheckLicense }
+        "C5" { Invoke-C5-CheckHardware }
+        "C6" { Invoke-C6-HideIconNames }
+        "B"  { Invoke-B-Win11BypassMount }
+        "1"  {
+            $cur = (Get-ItemProperty -LiteralPath $themes -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
             $val = if ($cur -eq 0) { 1 } else { 0 }
-            Set-ItemProperty -Path $themePath -Name AppsUseLightTheme -Value $val
-            Set-ItemProperty -Path $themePath -Name SystemUsesLightTheme -Value $val
+            Set-ItemProperty -LiteralPath $themes -Name AppsUseLightTheme, SystemUsesLightTheme -Value $val -Type DWord
         }
-        "2" {
-            $cur = (Get-ItemProperty -Path $themePath -Name EnableTransparency -ErrorAction SilentlyContinue).EnableTransparency
-            Set-ItemProperty -Path $themePath -Name EnableTransparency -Value ($(if ($cur -eq 0) { 1 } else { 0 }))
-        }
-        "3" {
-            $hex = (Read-Host "Nhap ma HEX (vd: 0078D4)").TrimStart('#')
+        "2"  { Toggle-DwordRegistry $themes "EnableTransparency" 1 0 | Out-Null }
+        "3"  {
+            $hex = (Read-Host "Nhap ma HEX (#RRGGBB)").Trim().TrimStart('#')
             if ($hex -match '^[0-9A-Fa-f]{6}$') {
-                $bgr = [Convert]::ToUInt32("FF" + $hex.Substring(4,2) + $hex.Substring(2,2) + $hex.Substring(0,2), 16)
-                Set-ItemProperty -Path $dwmPath -Name AccentColor -Value $bgr -Type DWord
-                Set-ItemProperty -Path $dwmPath -Name ColorPrevalence -Value 1 -Type DWord
+                $abgr = [Convert]::ToUInt32("FF" + $hex.Substring(4,2) + $hex.Substring(2,2) + $hex.Substring(0,2), 16)
+                Set-ItemProperty -LiteralPath $dwm -Name AccentColor -Value $abgr -Type DWord
             }
         }
-        "4" {
-            $cur = (Get-ItemProperty -Path $dwmPath -Name ColorPrevalence -ErrorAction SilentlyContinue).ColorPrevalence
-            Set-ItemProperty -Path $dwmPath -Name ColorPrevalence -Value ($(if ($cur -eq 1) { 0 } else { 1 })) -Type DWord
-        }
-        "5" {
-            $cur = (Get-ItemProperty -Path $themePath -Name ColorPrevalence -ErrorAction SilentlyContinue).ColorPrevalence
-            Set-ItemProperty -Path $themePath -Name ColorPrevalence -Value ($(if ($cur -eq 1) { 0 } else { 1 })) -Type DWord
-        }
-        "6" {
-            $img = Read-Host "Nhap duong dan anh nen"
+        "4"  { Toggle-DwordRegistry $dwm "ColorPrevalence" 1 0 | Out-Null }
+        "5"  { Toggle-DwordRegistry $themes "ColorPrevalence" 1 0 | Out-Null }
+        "6"  {
+            $img = (Read-Host "Nhap duong dan anh nen").Trim('"')
             if (Test-Path -LiteralPath $img) {
-                Add-Type -TypeDefinition @"
-using System.Runtime.InteropServices;
-public class Wallpaper {
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
-}
-"@
-                [Wallpaper]::SystemParametersInfo(20, 0, $img, 3) | Out-Null
+                Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class Wp { [DllImport("user32.dll",SetLastError=true)] public static extern bool SystemParametersInfo(int u,int p,string v,int f); }' -ErrorAction SilentlyContinue
+                [Wp]::SystemParametersInfo(20, 0, $img, 3) | Out-Null
             }
         }
-        "7" {
-            $cur = (Get-ItemProperty -Path $advPath -Name TaskbarAl -ErrorAction SilentlyContinue).TaskbarAl
-            Set-ItemProperty -Path $advPath -Name TaskbarAl -Value ($(if ($cur -eq 0) { 1 } else { 0 })) -Type DWord
+        "7"  {
+            $align = (Get-ItemProperty -LiteralPath $adv -Name TaskbarAl -ErrorAction SilentlyContinue).TaskbarAl
+            Set-ItemProperty -LiteralPath $adv -Name TaskbarAl -Value ($(if ($align -eq 0) { 1 } else { 0 })) -Type DWord
         }
-        "8" {
-            $cur = (Get-ItemProperty -Path $advPath -Name ShowTaskViewButton -ErrorAction SilentlyContinue).ShowTaskViewButton
-            Set-ItemProperty -Path $advPath -Name ShowTaskViewButton -Value ($(if ($cur -eq 0) { 1 } else { 0 })) -Type DWord
-        }
-        "9" {
-            $cur = (Get-ItemProperty -Path $advPath -Name ShowSecondsInSystemClock -ErrorAction SilentlyContinue).ShowSecondsInSystemClock
-            Set-ItemProperty -Path $advPath -Name ShowSecondsInSystemClock -Value ($(if ($cur -eq 1) { 0 } else { 1 })) -Type DWord
-        }
+        "8"  { Toggle-DwordRegistry $adv "ShowTaskViewButton" 1 0 | Out-Null }
+        "9"  { Toggle-DwordRegistry $adv "ShowSecondsInSystemClock" 1 0 | Out-Null }
         "10" {
-            $clsidPath = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32"
-            New-Item -Path $clsidPath -Force | Out-Null
-            Set-ItemProperty -Path $clsidPath -Name "(Default)" -Value ""
+            $ctx = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32"
+            if (Test-Path -LiteralPath $ctx) { Remove-Item -LiteralPath (Split-Path $ctx) -Recurse -Force }
+            else { New-Item -Path $ctx -Force | Set-ItemProperty -Name "(default)" -Value "" }
         }
         "11" {
-            Set-ItemProperty -Path $advPath -Name HideFileExt -Value 0 -Type DWord
-            Set-ItemProperty -Path $advPath -Name Hidden -Value 1 -Type DWord
+            $next = Toggle-DwordRegistry $adv "HideFileExt" 0 1
+            Set-ItemProperty -LiteralPath $adv -Name Hidden -Value ($(if ($next -eq 0) { 1 } else { 2 })) -Type DWord
         }
         "12" {
-            $pcPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel"
-            Set-ItemProperty -Path $pcPath -Name "{20D04FE0-3AEA-1069-A2D8-08002B30309D}" -Value 0 -Type DWord
+            $ns = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel"
+            Toggle-DwordRegistry $ns "{20D04FE0-3AEA-1069-A2D8-08002B30309D}" 0 1 | Out-Null
         }
-        "13" {
-            $cur = (Get-ItemProperty -Path $advPath -Name EnableSnapLayouts -ErrorAction SilentlyContinue).EnableSnapLayouts
-            Set-ItemProperty -Path $advPath -Name EnableSnapLayouts -Value ($(if ($cur -eq 0) { 1 } else { 0 })) -Type DWord
-        }
+        "13" { Toggle-DwordRegistry $adv "EnableSnapLayouts" 1 0 | Out-Null }
         "14" {
-            Stop-Service -Name DiagTrack -Force -ErrorAction SilentlyContinue
-            Set-Service -Name DiagTrack -StartupType Disabled -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $pol)) { New-Item -Path $pol -Force | Out-Null }
+            Set-ItemProperty -LiteralPath $pol -Name AllowTelemetry -Value 0 -Type DWord
+            Stop-Service DiagTrack -Force -ErrorAction SilentlyContinue
         }
         "15" {
             powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 | Out-Null
+            powercfg /setactive e9a42b02-d5df-448d-aa00-03f14749eb61 2>$null
         }
         "16" {
-            Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name VisualFXSetting -Value 2 -Type DWord
+            Set-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name VisualFXSetting -Value 2 -Type DWord -ErrorAction SilentlyContinue
         }
         "17" {
-            Set-ItemProperty -Path "HKCU:\Software\Policies\Microsoft\Windows\Explorer" -Name DisableSearchBoxSuggestions -Value 1 -Type DWord -ErrorAction SilentlyContinue
+            Set-ItemProperty -LiteralPath $adv -Name ShowCortanaButton -Value 0 -Type DWord -ErrorAction SilentlyContinue
+            Set-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings" -Name IsDynamicSearchBoxEnabled -Value 0 -Type DWord -ErrorAction SilentlyContinue
         }
-        "P" {
-            Checkpoint-Computer -Description "WinToolkit Restore Point" -RestorePointType "MODIFY_SETTINGS"
-        }
-        "A" {
-            foreach ($item in @("2","4","9","10","11","12","14","17")) {
-                Invoke-PersonalizeAction $item
-            }
-        }
-        "R" {
-            Stop-Process -Name explorer -Force
-        }
+        "P"  { Checkpoint-Computer -Description "WinToolkit Restore Point" -RestorePointType "MODIFY_SETTINGS" -ErrorAction SilentlyContinue }
+        "A"  { foreach ($item in @("2","4","9","10","11","12","14","17")) { Invoke-MenuOption $item } }
+        "R"  { Stop-Process -Name explorer -Force }
     }
 }
 
-# VONG LAP MENU CHINH
 while ($true) {
     Clear-Host
-    Write-Host @"
-================ WIN TOOLKIT (ALL-IN-ONE) ================
-[C1] Don rac 13 buoc (hoi Prefetch / Windows.old / Thung rac / Hibernate)
-[C2] Cai app (51 app)    [C3] Fix Wi-Fi & SFC/DISM
-[C4] Check license       [C5] Check phan cung
-[C6] An ten icon         [B]  Bypass Win 11 + Mount ISO & setup.exe
-
-[GIAO DIEN & MAU SAC]
-  [1] Doi che do Sang / Toi
-  [2] Bat / Tat hieu ung Trong suot
-  [3] Doi mau nhan Accent Color (HEX)
-  [4] Bat / Tat mau nhan Title Bar & Vien
-  [5] Bat / Tat mau nhan Start & Taskbar
-  [6] Doi hinh nen Desktop
-
-[TASKBAR & EXPLORER]
-  [7] Doi vi tri Taskbar (Trai / Giua)
-  [8] An / Hien Task View
-  [9] Bat / Tat Giay tren dong ho
- [10] Chuot phai co dien (Win 11)
- [11] Hien duoi file & File an
- [12] Hien icon 'This PC'
-
-[HE THONG & TOI UU]
- [13] Bat / Tat Snap Layouts
- [14] Tat Telemetry / DiagTrack
- [15] Bat Ultimate Performance
- [16] Best Performance (VisualFX)
- [17] Tat goi y Bing / Search Highlights
-
-[TAC VU NHANH]
- [P] Tao System Restore Point
- [A] Chay bo khuyen dung (2,4,9,10,11,12,14,17)
- [R] Khoi dong lai Explorer
- [0] Thoat
-==========================================================
-"@
-    $choice = (Read-Host "Chon").Trim().ToUpper()
-    switch ($choice) {
-        "0"  { return }
-        "C1" { Invoke-DeepCleanup13Steps; Pause-Menu }
-        "C2" { Invoke-WingetBundle; Pause-Menu }
-        "C3" { Invoke-RepairNetworkAndSystem; Pause-Menu }
-        "C4" { Show-ActivationReport; Pause-Menu }
-        "C5" { Show-HardwareReport; Pause-Menu }
-        "C6" { Hide-DesktopIconLabels; Pause-Menu }
-        "B"  { Set-Win11BypassChecks; Pause-Menu }
-        default { Invoke-PersonalizeAction $choice }
-    }
+    Write-Host "===================== WIN TOOLKIT (ALL-IN-ONE) =====================" -ForegroundColor Cyan
+    Write-Host "[C1] Don rac 13 buoc (tu dong Disk Cleanup + bao GB)"
+    Write-Host "[C2] Cai app (51 app)          [C3] Fix Wi-Fi & SFC/DISM"
+    Write-Host "[C4] Check license             [C5] Check phan cung"
+    Write-Host "[C6] An ten icon               [B]  Bypass Win 11 + Mount ISO & setup.exe"
+    Write-Host ""
+    Write-Host "[GIAO DIEN & MAU SAC]  [1]-[6]   [TASKBAR & EXPLORER]  [7]-[12]"
+    Write-Host "[HE THONG & TOI UU]    [13]-[17] [TAC VU NHANH]        [P] [A] [R] [0]"
+    $choice = (Read-Host "Chon").Trim()
+    if ($choice -eq "0") { break }
+    Invoke-MenuOption $choice
+    if ($choice.ToUpper() -ne "R") { Pause-Menu }
 }
+'''
+
+with open("WinToolkit_fixed.ps1", "w", encoding="utf-8-sig", newline="\r\n") as f:
+    f.write(script_content.lstrip("\n"))
+
+print("Saved WinToolkit_fixed.ps1 successfully.")
